@@ -87,6 +87,7 @@ func EditStoryMetadata(ctx context.Context, storyID int, metadata StoryMetadata)
 		if err != nil {
 			return err
 		}
+		forgetStoryCourse(ctx, int32(storyID))
 		if err := ensureOwnerLinked(txCtx, int32(storyID), metadata.CourseID); err != nil {
 			return err
 		}

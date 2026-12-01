@@ -68,6 +68,12 @@ func (h *Handler) handleUpdateMetadata(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 
+	userID, ok := auth.GetUserIDWithOk(r)
+	if !ok || !canAssignStoryCourse(r, userID, metadata.CourseID) {
+		http.Error(w, "Forbidden: not a course admin", http.StatusForbidden)
+		return
+	}
+
 	if err := models.EditStoryMetadata(r.Context(), storyID, metadata); err != nil {
 		h.log.Error("Failed to update metadata", "error", err, "storyID", storyID)
 		http.Error(w, "Failed to update metadata", http.StatusInternalServerError)

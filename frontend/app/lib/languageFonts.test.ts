@@ -2,12 +2,13 @@ import { describe, it, expect } from "vitest";
 import { LANGUAGE_FONTS, languageFontsCss } from "./languageFonts";
 
 describe("languageFontsCss", () => {
-  it("uses SBL Greek for Greek stories", () => {
+  it("uses Arial for Greek stories", () => {
     for (const code of ["grc", "el"]) {
-      expect(LANGUAGE_FONTS[code].localNames).toContain("SBL Greek");
+      expect(LANGUAGE_FONTS[code].localNames).toContain("Arial");
     }
     const css = languageFontsCss();
-    expect(css).toContain('local("SBL Greek")');
+    expect(css).toContain('local("Arial")');
+    expect(css).toContain('local("Arial Bold")');
     expect(css).toContain("unicode-range: U+0370-03FF, U+1F00-1FFF;");
   });
 

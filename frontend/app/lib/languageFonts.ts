@@ -12,7 +12,7 @@
 export interface FontSource {
   /** Names of the installed font to look for on the reader's machine. */
   localNames: string[];
-  /** Self-hosted copy under `frontend/public`, e.g. "/fonts/SBL_grk.woff2". */
+  /** Self-hosted copy under `frontend/public`, e.g. "/fonts/MyFont.woff2". */
   url?: string;
 }
 
@@ -26,12 +26,15 @@ export interface LanguageFont extends FontSource {
 // Greek and Coptic, plus Greek Extended (polytonic accents and breathings).
 const GREEK_RANGE = "U+0370-03FF, U+1F00-1FFF";
 
-const SBL_GREEK: LanguageFont = {
-  localNames: ["SBL Greek", "SBLGreek"],
-  // SBL Greek is free only for non-commercial use; set this once a licensed
-  // copy is in public/fonts. Until then readers need it installed locally.
-  url: undefined,
+// Arial ships with Windows, macOS and iOS and covers polytonic Greek;
+// Liberation Sans is its metric-compatible stand-in on Linux. Readers with
+// neither get the base stack's Greek.
+const ARIAL_GREEK: LanguageFont = {
+  localNames: ["Arial", "ArialMT", "Liberation Sans"],
   unicodeRange: GREEK_RANGE,
+  bold: {
+    localNames: ["Arial Bold", "Arial-BoldMT", "Liberation Sans Bold"],
+  },
 };
 
 // Hebrew, plus presentation forms (precomposed pointed letters).
@@ -54,8 +57,8 @@ const DEFAULT_SERIF_HEBREW: LanguageFont = {
 
 /** Keyed by the story's languageCode. */
 export const LANGUAGE_FONTS: Record<string, LanguageFont> = {
-  grc: SBL_GREEK, // Ancient / Koine Greek
-  el: SBL_GREEK, // Modern Greek
+  grc: ARIAL_GREEK, // Ancient / Koine Greek
+  el: ARIAL_GREEK, // Modern Greek
   he: DEFAULT_SERIF_HEBREW,
 };
 

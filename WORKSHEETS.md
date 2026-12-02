@@ -2,7 +2,7 @@
 
 Draft, December 2026. This turns the 2022 Hebrew workbook into graded online worksheets that go beyond the paper version, with audio and video beside the pictures. The same engine serves the Greek course, which will be built entirely in the editor. The Hebrew workbook has three parts: the Picture Workbook (weeks 1–6), the main Workbook (weeks 7–28), and the verb-chart appendix.
 
-The design rests on one idea. **A worksheet is an ordered list of typed items, and each item is data, not code.** Every exercise in the workbook is one of ten general item types with different settings. A worksheet that doesn't fit still ships the same day through two fallbacks. One is a free answer graded by the teacher or AI. The other is a printable page. An eleventh type can be added later as one renderer, one editor form and one grader in a registry. No database change is needed. Language-specific behavior (direction, font, vowel and accent handling, chart shapes) lives in a small language pack, so Greek reuses every type.
+The design rests on one idea. **A worksheet is an ordered list of typed items, and each item is data, not code.** Every exercise in the workbook is one of eleven general item types with different settings. A worksheet that doesn't fit still ships the same day through two fallbacks. One is a free answer graded by the teacher or AI. The other is a printable page. A twelfth type can be added later as one renderer, one editor form and one grader in a registry. No database change is needed. Language-specific behavior (direction, font, vowel and accent handling, chart shapes) lives in a small language pack, so Greek reuses every type.
 
 **The editor is the most important part.** The Greek course will be built entirely in it, and the Hebrew professor will maintain every worksheet in it after the first import. See "Editor".
 
@@ -13,10 +13,6 @@ The per-page inventory behind this spec is in `docs/worksheets/inventory/`. Read
 ## Open questions
 
 Each question has a default, and work proceeds on the default until someone answers. Everything else is settled; see "Decisions".
-
-### For Titus
-
-1. **Paywall.** Glossias can require a paid entitlement per course. Should worksheet courses ever be paywalled? *Default: no. Worksheet routes ignore the paywall unless a course is explicitly marked paid.*
 
 ### For the Greek professor, after the samples arrive
 
@@ -29,7 +25,8 @@ Settled by the course owner and the professors.
 
 | Topic | Decision |
 |---|---|
-| Module | Worksheets are a separate module in Glossias with their own courses, pages and tables. They share users, courses, sections, roles, storage and AI grading. Greek worksheets don't use stories at first. |
+| Module | Worksheets are a separate module in Glossias with their own courses, pages and tables. They share users, courses, sections, roles, the paywall, storage and AI grading. Greek worksheets don't use stories at first. |
+| Paywall | Shared. A worksheet is open to a student exactly when its course would be: the paywall is off, the course is a trial, or the student holds an active entitlement for the course or their section. Otherwise an enrolled student gets the same "payment required" response and checkout as stories. |
 | Editor | The editor comes first and gets the most effort. The Greek professor builds everything in it; both professors will do watched editing sessions. |
 | Grading | Auto-grade wherever possible; teacher or AI otherwise, chosen per item. The teacher can override any verdict. |
 | Hebrew vowels | Students at this level never type vowels. Every Hebrew answer, verb charts included, is graded on consonants and shown with vowels after grading. Exercises whose whole point is a vowel become pick-the-form `choice` items. |
@@ -39,7 +36,7 @@ Settled by the course owner and the professors.
 | Feedback timing | A per-worksheet toggle: check each item as you go, or see results after submitting the worksheet. |
 | Two-box items | "Watch the video □ and listen to the audio □ (1 pt)" needs both boxes for the point. |
 | Answer keys | Not secret. Students get the paper keys today and self-check on trust. The app still withholds an item's key until the student has checked or submitted it, so a recorded score reflects a real attempt. |
-| Story text | Students have the story or Jonah text in front of them while working. Worksheets don't show passages on screen. A worksheet may link its Glossias story as an extra. |
+| Story text | Students have the story or Jonah text in front of them while working. A passage appears on screen where an item needs it, mainly for finding grammatical features by selecting words. A worksheet may also link its Glossias story. |
 | Stories | Stories 01–16 are on Populi and YouTube and can be brought into Glossias. Jonah is a printed comic that students buy. |
 | Hebrew input | Students use their own Hebrew keyboard. No on-screen keyboard. Laptop first; phones should work but are not promised. |
 | Professor input | Both professors type with Hebrew or Greek keyboards and can paste. The editor needs no mark palette. |
@@ -58,19 +55,19 @@ Settled by the course owner and the professors.
 These tasks can run in parallel where dependencies allow, in the same style as `SUMMER_2026.md`. "Depends on" means the listed task must be merged first. Complexity is 1–10 on how hard it is to get right, not on how much code it is. File counts include new and modified files, excluding SQLC output and lockfiles.
 
 - [ ] **W1 — Schema, SQLC and models.** All tables in "Data model", queries, `sqlc generate`, model functions in the worksheet package, and seed data for the integration harness (`src/pkg/testdb/seed`). *Depends on: nothing.* *Complexity: 6/10 · ~16 files.*
-- [ ] **W2 — Item type registry.** JSON Schemas for the ten types' `config` and `answer_key`, plus the rich-text document format. They live in one shared directory and are validated in Go and TypeScript, with generated TS types. Fixtures for every type come from real workbook items. *Depends on: nothing.* *Complexity: 6/10 · ~28 files, mostly small schemas.*
+- [ ] **W2 — Item type registry.** JSON Schemas for the eleven types' `config` and `answer_key`, plus the rich-text document format. They live in one shared directory and are validated in Go and TypeScript, with generated TS types. Fixtures for every type come from real workbook items. *Depends on: nothing.* *Complexity: 6/10 · ~28 files, mostly small schemas.*
 - [ ] **W3 — Normalizers and auto-graders.** Pure functions with no I/O: Hebrew and Greek normalization, graded-mark categories, final-form detection, set matching, numeric ranges, pattern validation, and per-type auto-graders. A Go version and a TS port are tested against one shared fixture file. *Depends on: nothing.* *Complexity: 6/10 · ~8 files. Small, but every grade flows through it.*
-- [ ] **W4 — Student API.** List a course's worksheets, fetch one with keys withheld, autosave a response, check an item, submit a worksheet, and read results. Covers course and section access, query budgets, and integration-baseline entries. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~12 files.*
-- [ ] **W5 — Student UI.** A renderer for each type, a rich-text renderer with bidi isolation, inputs that follow the language's direction, embedded audio and video players, a sticky shared stimulus, autosave, both feedback modes, a story link panel, and a phone layout. *Depends on: W2, W4.* *Complexity: 8/10 · ~24 files.*
+- [ ] **W4 — Student API.** List a course's worksheets, fetch one with keys withheld, autosave a response, check an item, submit a worksheet, and read results. Covers course and section access, the shared paywall check, query budgets, and integration-baseline entries. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~12 files.*
+- [ ] **W5 — Student UI.** A renderer for each type, a rich-text renderer with bidi isolation, inputs that follow the language's direction, embedded audio and video players, a sticky shared stimulus, the passage view that `select` items act on, autosave, both feedback modes, a story link panel, and a phone layout. *Depends on: W2, W4.* *Complexity: 8/10 · ~24 files.*
 - [ ] **W6 — AI grading tier.** Generalize `src/pkg/models/ai_grading.go` to worksheet items. Adds versioned prompts, a grading log, a verdict cache, fail-open behavior on the existing `ai_grading` alert key, and routing to the teacher queue. *Depends on: W1, W3.* *Complexity: 7/10 · ~8 files.*
 - [ ] **W7 — Review queue and overrides.** A per-item queue across the class, teacher verdicts, and "promote to accepted answer". Changing a key re-grades existing answers, and points are never removed without confirmation. *Depends on: W4, W6.* *Complexity: 6/10 · ~10 files.*
 - [ ] **W8 — Gradebook.** A course-by-worksheet matrix read from the score table, per-student drill-down, CSV export for Populi, and reading-speed history. *Depends on: W4.* *Complexity: 5/10 · ~8 files.*
 - [ ] **W9 — Editor core.** The three-pane editor: outline, live canvas built from the student renderers, and inspector, plus the worksheet settings panel. Covers autosave, conflict detection, revision history with restore, soft delete, the publish checklist, and keyboard shortcuts. *Depends on: W2, W4, and the W5 renderers.* *Complexity: 9/10 · ~20 files.*
 - [ ] **W9a — Rich-text editing.** A TipTap (ProseMirror) editor that reads and writes the rich-text JSON. Covers language runs with bidi isolation, footnotes, speaker tags, person cues, media embeds, paste cleanup from Word, Logos and Accordance, and mixed-script warnings. *Depends on: W2.* *Complexity: 8/10 · ~12 files. Mixed right-to-left and left-to-right editing is the hardest UI in the project.*
-- [ ] **W9b — Item forms and answer tools.** An inspector form for each of the ten types. Covers the accepted-answer list with its "graded as" preview, "try an answer" against the real grader, "suggest answers" from the AI, and saved item templates. *Depends on: W3, W6, W9.* *Complexity: 8/10 · ~18 files.*
+- [ ] **W9b — Item forms and answer tools.** An inspector form for each of the eleven types. Covers the accepted-answer list with its "graded as" preview, "try an answer" against the real grader, "suggest answers" from the AI, and saved item templates. *Depends on: W3, W6, W9.* *Complexity: 8/10 · ~18 files.*
 - [ ] **W9c — Quick entry, templates and copying.** Paste lines of text to create items, using the quick-entry syntax. Worksheet templates with variables cover the weekly a/b/c sheets. Copy a worksheet, or a course's whole set into a new term's course. *Depends on: W9.* *Complexity: 6/10 · ~8 files.*
 - [ ] **W9d — Media tools.** Drag-and-drop upload onto any item or the library, trimming clips to start and end times, recording audio in the browser, and picture overlays (circle, arrow, negation sign, person cue). *Depends on: W9, W10.* *Complexity: 6/10 · ~10 files.*
-- [ ] **W10 — Shared libraries.** Media the professor uploads or links, with drag-and-drop bulk upload and a "missing media" view. Optional links to Glossias stories. A character and symbol legend. *Depends on: W1.* *Complexity: 4/10 · ~8 files.*
+- [ ] **W10 — Shared libraries.** Media the professor uploads or links, with drag-and-drop bulk upload and a "missing media" view. Passages, pasted in or linked from a Glossias story, split into numbered lines and words. Optional links to Glossias stories. A character and symbol legend. *Depends on: W1.* *Complexity: 5/10 · ~10 files.*
 - [ ] **W11 — Paradigm charts.** The chart model for Hebrew verb charts and, later, Greek paradigms. Covers the chart builder, a generator that builds a chart from a template and verb list, cell storage that accumulates across worksheets, and hint panels from the notes pages. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~10 files.*
 - [ ] **W12 — Importer (Hebrew only, lower priority).** A command-line tool that turns the current `.docx` files into draft worksheets. It reads typed keys from their red text, crops images and drafts picture facts, and flags weeks 1–6 items as needing a key. Drafts post to an admin import endpoint that validates them against W2. *Depends on: W1, W2. It adds its own admin import endpoint.* *Complexity: 7/10 · ~12 files.*
 - [ ] **W13 — Golden-set pilot.** Import the worksheets with typed keys and score the importer against them. Tune it until it meets the targets in "Pilot". *Depends on: W9, W12.* *Complexity: 4/10 · mostly not code.*
@@ -87,7 +84,7 @@ Worksheets are a module, not a feature of stories.
 
 | Area | Worksheet module | Shared with Glossias |
 |---|---|---|
-| Backend | `src/pkg/worksheets` (models), `src/apis/worksheets` (student handlers), `src/admin/worksheets` (admin handlers) | the router, auth middleware, logging, query budgets, the AI grading client, alerting |
+| Backend | `src/pkg/worksheets` (models), `src/apis/worksheets` (student handlers), `src/admin/worksheets` (admin handlers) | the router, auth middleware, the paywall check in `src/pkg/models/entitlements.go`, logging, query budgets, the AI grading client, alerting |
 | Routes | `/api/worksheets/*`, `/api/admin/worksheets/*` | the existing auth and role checks |
 | Database | every table starts with `worksheet_` | `users`, `courses`, `course_sections`, course rosters and admins, `stories` (optional links only) |
 | Frontend | `routes/worksheets.*`, `routes/admin.worksheets.*`, `components/worksheets/` | layout, Clerk, UI primitives, language fonts |
@@ -95,9 +92,12 @@ Worksheets are a module, not a feature of stories.
 
 A course can hold stories, worksheets or both. The student's course page shows a Stories tab, a Worksheets tab, or both, depending on what the course has. Worksheets belong to one course, and students in that course's sections see them. This uses Glossias's existing `course_sections`.
 
+The paywall is shared, not copied. A worksheet access check calls the same course-access lookup and lock rule that `CheckStoryContentAccess` uses, passing the worksheet's course and the student's section. The result is the same 402 "payment required" response and the same checkout. Course admins always get in.
+
 The only connections to stories are optional:
 
 - A worksheet can link a Glossias story. The student then gets a button that opens it with its audio.
+- A passage can take its text from a Glossias story instead of pasted text.
 - A media entry can point at a Glossias story instead of a URL.
 - The AI grader can read a linked story's text as context for comprehension answers.
 
@@ -117,7 +117,7 @@ The main workbook uses a fixed weekly cycle of three worksheets. The "a" workshe
 
 ### Coverage by item type
 
-Every inventoried item maps to one of the ten types.
+Every inventoried item maps to one of the eleven types.
 
 | Exercise in the workbook | Approx. count | Item type | Grading |
 |---|---|---|---|
@@ -129,8 +129,8 @@ Every inventoried item maps to one of the ten types.
 | Short Hebrew answers: letter, form, numeral | 70 | `response` | exact |
 | Letter and vowel names | 40 | `response` with aliases | exact |
 | English to Hebrew translation | 12 | `response` | exact, then AI |
-| Find a form in the text, find a word by its accent | 85 | `response`; set answers order-free | exact |
-| Find the line number | 21 | `response`, number | exact |
+| Find a grammatical form in the text, find a word by its accent | 85 | `select` on the passage, or `response` if the professor prefers typing | exact; sets order-free |
+| Find the line number | 21 | `select` on the passage's lines | exact |
 | Dialogue verb fill, two named speakers | 137 | `cloze` | exact |
 | Word completion, numeral frames, two-clause pairs | ~30 | `cloze` | exact |
 | Classify a form (ms/fs/mp/fp, vocal or silent shewa, dagesh type) | 41 words | `choice`, one per marked position | exact |
@@ -139,14 +139,14 @@ Every inventoried item maps to one of the ten types.
 | Add vowels, mark the vowel that shows definiteness | ~30 | `choice` (pick the pointed form) | exact |
 | Fill missing alef-bet letters, vowel attribute table, metre scan | 6 | `grid` | exact, pattern |
 | Verb paradigm charts | 38 charts, 1,941 cells | `grid` from the chart library | exact, consonants |
-| Poetry features in 28.1 | 9 | `response` items in a `group`, any 7 of 9 for full credit | AI with the key as reference |
+| Poetry features in 28.1 | 9 | `select` with one label per feature on the poem's 14 lines, any 7 of 9 for full credit | exact on lines, teacher for borderline |
 | 5-minute story retelling, grammar-plus-vocab sentence, sentence for a Jonah word | 77 | `response` paragraph, timer, required words | AI, teacher override |
 | English interpretation and Logos essay | 17 | `response` in English | AI or teacher |
 | Logos counts and verse-reference lists | 10 | `response`, number range or set | exact |
 | Tracing and handwriting | 3 | `print` | completion |
 | Worked examples, notes, legends | ~70 | `instruction` | none |
 
-Roughly 1,370 items have a right answer. About 750 of them, plus every chart cell, are graded by exact match alone. About 540 sentence answers try exact match first and fall back to AI. About 100 compositions, essays and poetry features go to AI with teacher review. The remaining items are checkboxes, timings and instructions.
+Roughly 1,370 items have a right answer. About 750 of them, plus every chart cell, are graded by exact match alone. About 540 sentence answers try exact match first and fall back to AI. About 95 compositions and essays go to AI with teacher review. The remaining items are checkboxes, timings and instructions.
 
 ## Beyond paper
 
@@ -220,7 +220,7 @@ Every prompt, label and instruction is a small JSON document, not HTML. It suppo
 - Inline images, audio clips and video clips, each with optional start and end times.
 - Person cues and legend symbols.
 - Grey speaker tags, used by dialogue items.
-- Links to media and charts.
+- Links to media, passages and charts.
 - Dotted-circle placeholders (U+25CC) for bare vowel signs.
 
 Target-language runs render with the language pack's direction, `lang` attribute and font, for example `dir="rtl" lang="he"` for Hebrew. Because it is data, the editor, the importer and the AI grader all read the same structure.
@@ -235,6 +235,7 @@ These are defined once per course and referenced from items, so fixing one fixes
   - Dropping a batch of files onto it matches each file to a resource by name, so "07a Verb Answers.mp3" fills "07a Verb Answers".
   - Pasting a YouTube or Populi link fills one resource and every worksheet that uses it.
   - Uploaded audio and images use the existing Supabase buckets. Large videos should stay on YouTube or Populi.
+- **Passages.** Text shown on screen for `select` items, and optionally beside a worksheet's other questions. A passage is either pasted in by the professor or taken from a Glossias story. It is split into numbered lines and words when saved; line numbers can be digits or Hebrew letters, to match the printed text. Display options show or hide vowels and cantillation. For Jonah, the professor pastes only the verses an item needs; the comic stays the students' main text.
 - **Charts.** The 38 Hebrew verb charts, and later the Greek paradigms; see the `grid` type and "Paradigm charts".
 - **Legend.** The person-cue hand icons, the picture symbols, and the recurring characters (David, Adam, Rachel and Sarah), each with an image and a text label. A `group` can show the legend it uses.
 
@@ -312,20 +313,33 @@ A table where each cell is given, blank or disabled. Covers the alef-bet sequenc
 
 Config: column headers, row headers, the cell map, an optional per-cell input pattern, and an optional reference panel. A blank cell can be a dropdown instead of a text box; the vowel attribute table's symbol column uses this, since students don't type vowels. For paradigm charts the config is `chart_ref`: a chart id and the rows this item covers. Answer key: accepted answers per blank cell. Grading: `auto` per cell. Points are spread across blank cells and rounded to the item total.
 
-### 9. `print`
+### 9. `select`
+
+Select words or lines in a passage shown on screen. This is the natural form for "find the grammatical feature in the text". Covers:
+
+- "Find the plural substantival participle with a הִיא suffix" and the other grammar finds. The student clicks the word instead of copying it.
+- "Find the five different vayyiqtol forms": select five, in any order.
+- "Find the line number". The student clicks the line, which removes numbering mismatches.
+- "Find the words marked by zaqef qaton and etnahta", with the passage showing its cantillation.
+- The 28.1 poetry hunt. Each selection is tagged with a feature label, such as metaphor or refrain, in its own color, replacing the colored pencils. The key gives lines ("between lines 1 & 2", "'to your holy temple' in lines 6 & 11"), so the poem is shown as its 14 numbered bicola.
+
+Config: the passage, the selection unit (word, phrase or line), the labels on offer, and how many selections are allowed. Answer key: the correct words or lines per label, stored by position together with the word itself. If the professor later edits the passage, the editor re-anchors each keyed word by its text and flags any it can't find. Grading: `auto`, with the same set rules as `response` (all-or-nothing, proportional, or "2 of 3"). Where many selections could be right, `teacher` or `ai` grading reads the selected words.
+
+### 10. `print`
 
 A page or region of the original workbook to print and complete on paper, such as alphabet tracing and handwriting practice. The config holds one or more images or a PDF plus instructions. The student ticks "done". Grading is `completion`.
 
-### 10. `group`
+### 11. `group`
 
 A container with a shared stimulus and child items. Covers:
 
 - A picture shared by the two questions in a row.
 - A scene strip shared by eight questions. The stimulus stays on screen while the student scrolls.
+- A passage with the questions and selections about it.
 - A legend that applies to a whole page.
-- The 28.1 poetry hunt: nine feature questions with full credit for any seven.
+- The 28.1 poetry hunt's credit rule: full marks for any seven of the nine features.
 
-Config: shared rich text, image, audio, video, legend and layout. Scoring is `sum` (the default), `best_k` with k, or `all_or_nothing`. Children can be any other type, one level deep.
+Config: shared rich text, image, audio, video, passage, legend and layout. Scoring is `sum` (the default), `best_k` with k, or `all_or_nothing`. Children can be any other type, one level deep.
 
 ### Picture facts and person cues
 
@@ -353,7 +367,7 @@ A type's registry entry has four parts:
 3. An editor form.
 4. An auto-grader, or none if the type only supports AI, teacher or completion grading.
 
-No migration is needed. Until a dedicated type exists, any unforeseen exercise ships as a `response` graded by the teacher or AI, or as a `print`. If a later course needs students to select words in a text shown on screen, that becomes an eleventh type.
+No migration is needed. Until a dedicated type exists, any unforeseen exercise ships as a `response` graded by the teacher or AI, or as a `print`.
 
 ## Paradigm charts
 
@@ -426,7 +440,8 @@ Each worksheet chooses its feedback mode:
 - **Course page.** A Worksheets tab lists worksheets by week, each showing its status (not started, in progress, submitted, graded) and score.
 - **Worksheet page.** Items in workbook order. Answers autosave as the student types, so closing the laptop loses nothing.
 - **Target-language inputs.** Direction and `lang` from the language pack, spellcheck off, and a "no vowels needed" hint for Hebrew.
-- **Story link.** When a worksheet links a Glossias story, a button opens it with its audio in a side panel. Otherwise students use their printed text.
+- **Passage view.** `select` items show their passage inline, with numbered lines and a vowels on/off toggle; tapping words selects them. A worksheet can also pin its passage in a side panel on desktop, or a sheet on phones.
+- **Story link.** When a worksheet links a Glossias story, a button opens it with its audio. Otherwise students use their printed text.
 - **Media.** Videos and audio play in the page, trimmed to the part an item needs. A video that plays to the end ticks its checkbox.
 - **Feedback.** After grading, each item shows whether it was right, the fully marked answer, and any AI or teacher comment.
 - **Progress.** A reading-speed chart and running totals.
@@ -464,7 +479,7 @@ A toolbar holds **Preview as student**, which hides all editing controls, **Try 
 
 ### Adding items
 
-- **Insert menu** with plain names instead of type ids: Instructions, Checkbox task, Reading time, Short answer, Fill in the blanks, Multiple choice, Matching, Table or chart, Printable page, Group with shared picture.
+- **Insert menu** with plain names instead of type ids: Instructions, Checkbox task, Reading time, Short answer, Fill in the blanks, Multiple choice, Matching, Table or chart, Select in passage, Printable page, Group with shared picture.
 - **Item templates.** Any finished item can be saved as a template. The workbook's common shapes ship as starting templates for Hebrew: dialogue verb fill, story comprehension question, speed-read, watch video, true/false. Templates are per course, so Greek builds its own.
 - **Keyboard.** Typing `/` opens the insert menu. Enter at the end of an item adds another of the same kind. Ctrl+D duplicates and Alt+↑/↓ moves an item. Ctrl+Z undoes across the whole worksheet.
 - **Quick entry.** Paste several lines and each becomes an item. Its small syntax is below.
@@ -501,6 +516,10 @@ Professors type keys and prompts with full vowels or accents on their own keyboa
 - **Paste cleanup.** Text pasted from Word, Logos, Accordance or a PDF is normalized to NFC. Invisible direction marks (LRM, RLM, embeddings) and stray formatting are removed, and Hebrew presentation forms are folded. Word's red text is kept as "answer" so a pasted key lands in the answer fields.
 - **Mixed-script warnings.** A word that mixes alphabets is underlined. A Greek ο next to a Latin o, or a Latin v standing in for ν, looks right and silently breaks grading.
 
+### Passages
+
+Paste a passage, or pick a Glossias story, and it appears split into numbered lines. Line numbering can follow the printed text, including Hebrew-letter numbers. To key a `select` item, the professor clicks the answer words or lines in the passage, with one color per label. "Try it" then lets them click as a student would and see the grade.
+
 ### Media tools
 
 - Drop an image, audio file or video onto any item, option or group. It uploads and attaches in one step, and also lands in the media library.
@@ -518,7 +537,7 @@ The chart builder works like a small spreadsheet. Paste a table from Word or Exc
 - **History.** Changes are grouped into revisions: one per editing session or every five minutes, plus one on every publish. History lists them by time and editor, shows what changed, and restores any of them.
 - **Two editors at once.** Each save carries the version it started from. If someone else saved in between, the editor shows who and what changed, and offers to reload or keep both edits where they don't overlap. Live co-editing isn't needed.
 - **Editing a published worksheet.** A banner shows how many students have started it. Changing a key re-grades automatically. Deleting an item that has answers hides it from students but keeps it for the gradebook (soft delete). Item ids never change on edit, so students' answers stay attached.
-- **Publish checklist.** It lists errors that block publishing: an auto-graded item with no key, a media reference with no file or link, a group with no children. It also lists warnings that don't block: point total differs from `expected_points`, a picture with no picture facts, mixed-script words, unresolved import flags.
+- **Publish checklist.** It lists errors that block publishing: an auto-graded item with no key, a media reference with no file or link, a group with no children, a `select` key whose words no longer exist in the edited passage. It also lists warnings that don't block: point total differs from `expected_points`, a picture with no picture facts, mixed-script words, unresolved import flags.
 
 ### Permissions
 
@@ -541,6 +560,7 @@ The importer is Hebrew-only and lower priority. It saves the Hebrew professor fr
 5. **Keys.**
    - **Weeks 7–28 and the charts.** The key is the worksheet's own Word document with the answers in red. The importer reads the red text runs and maps each one to its blank, true/false brace or chart cell. No AI is involved, so these keys are exact.
    - **Weeks 1–6.** Items import with no key and a `needs_key` flag. The professor types the keys in the editor, using quick entry's answer block to go fast.
+   - Grammar finds become `select` items when the worksheet's story is linked or its passage pasted. The red answer, such as יוֹשְׁבֶיהָ in 19.1, is matched to its word in the passage. Without a passage they import as `response` items, which the professor can switch later.
    - Compositions, retellings and essays have no fixed key. Where a key gives a model answer, as 26.3 does for its Logos question, that answer becomes the AI grader's reference.
 6. **Media.** Every named resource becomes a library entry, empty until the professor fills it.
 7. **Source typos.** Known slips are corrected and flagged `source_typo` for the professor to confirm. The inventory of the 2022 PDFs found about 30, listed in the appendix; some may already be fixed in the current files.
@@ -573,6 +593,16 @@ CREATE TABLE worksheet_media (
     bucket       TEXT,                         -- uploaded file, same pattern as audio_files.go
     file_path    TEXT,
     story_id     INTEGER REFERENCES stories (story_id) ON DELETE SET NULL,
+    UNIQUE (course_id, name)
+);
+
+CREATE TABLE worksheet_passages (
+    passage_id   SERIAL PRIMARY KEY,
+    course_id    INTEGER NOT NULL REFERENCES courses (course_id) ON DELETE CASCADE,
+    name         TEXT NOT NULL,                -- "Story 13a", "Jonah 2:3–10"
+    story_id     INTEGER REFERENCES stories (story_id) ON DELETE SET NULL,  -- text from a Glossias story
+    lines        JSONB,                        -- pasted text when story_id is null: [{label, text, tokens}]
+    language_code TEXT NOT NULL,
     UNIQUE (course_id, name)
 );
 
@@ -620,6 +650,7 @@ CREATE TABLE worksheet_items (
     grading         TEXT NOT NULL CHECK (grading IN ('auto', 'auto_then_ai', 'ai', 'teacher',
                                                      'completion', 'none')),
     graded_marks    TEXT[],                     -- null = use the worksheet's setting
+    passage_id      INTEGER REFERENCES worksheet_passages (passage_id) ON DELETE SET NULL,
     review_flags    TEXT[] NOT NULL DEFAULT '{}',
     deleted_at      TIMESTAMPTZ                 -- soft delete once students have answered
 );
@@ -739,13 +770,13 @@ The schema serves two jobs: professors editing content, and many students answer
 
 | Action | What it touches |
 |---|---|
-| Open a worksheet | One indexed read of the worksheet and its items. One read of the student's own answers by `(worksheet_id, user_id)`. |
+| Open a worksheet | The shared paywall check, one indexed read of the worksheet and its items, one read of the passages they use, and one read of the student's own answers by `(worksheet_id, user_id)`. |
 | Type an answer (autosave) | One upsert of one response row by primary key. No history row, so typing never grows a log. |
 | Check or submit | In one transaction: update the response rows, append one event, and update the student's `worksheet_scores` row. |
 | Open the gradebook | One read of `worksheet_scores` for the course's worksheets. Scores are kept up to date on every grade, so the gradebook never adds up answers on the fly. |
 | Open the review queue | One read through the partial index of answers waiting for the teacher. |
 | Edit an item | One update of one item row; its id stays the same, so answers stay attached. A revision snapshot at most every five minutes. |
-| Copy a set for a new term | Insert copies of the worksheets, items, charts, templates and media rows. Answers are never copied. |
+| Copy a set for a new term | Insert copies of the worksheets, items, passages, charts, templates and media rows. Answers are never copied. |
 
 Every student endpoint stays within a handful of queries, well inside Glossias's query budget. A class of 40 students produces roughly 160,000 response and chart-cell rows a year, which Postgres handles easily with these indexes. Items keep their settings as JSON because the editor saves one item at a time and copying is a plain row copy. Responses stay as normal rows with typed columns, because grading, the queue and the gradebook query them.
 

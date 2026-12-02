@@ -43,6 +43,8 @@ type requestMemo struct {
 	// exist (GetUser returned ErrNotFound).
 	users  map[string]*User
 	rights map[string][]CourseAdminRight
+	// storyCourse maps a story id to its owner course id (stories.course_id).
+	storyCourse map[int32]int32
 }
 
 type requestMemoKey struct{}
@@ -62,6 +64,8 @@ func WithRequestMemo(ctx context.Context) context.Context {
 	return context.WithValue(ctx, requestMemoKey{}, &requestMemo{
 		users:  map[string]*User{},
 		rights: map[string][]CourseAdminRight{},
+
+		storyCourse: map[int32]int32{},
 	})
 }
 
@@ -122,6 +126,40 @@ func rememberRights(ctx context.Context, userID string, rights []CourseAdminRigh
 	m.mu.Lock()
 	m.rights[userID] = slices.Clone(rights)
 	m.mu.Unlock()
+}
+
+// storyOwnerCourse returns the owner course of a story, read at most once per
+// request. Only successes are remembered.
+func storyOwnerCourse(ctx context.Context, storyID int32) (int32, error) {
+	m := memoFrom(ctx)
+	if m != nil {
+		m.mu.Lock()
+		c, ok := m.storyCourse[storyID]
+		m.mu.Unlock()
+		if ok {
+			return c, nil
+		}
+	}
+	course, err := queries.GetCourseIdForStory(ctx, storyID)
+	if err != nil {
+		return 0, err
+	}
+	if m != nil {
+		m.mu.Lock()
+		m.storyCourse[storyID] = course.Int32
+		m.mu.Unlock()
+	}
+	return course.Int32, nil
+}
+
+// forgetStoryCourse drops the remembered owner course of a story; call it
+// after a write that can change stories.course_id.
+func forgetStoryCourse(ctx context.Context, storyID int32) {
+	if m := memoFrom(ctx); m != nil {
+		m.mu.Lock()
+		delete(m.storyCourse, storyID)
+		m.mu.Unlock()
+	}
 }
 
 // forgetUser drops everything remembered about userID; call it after any
@@ -325,11 +363,11 @@ func CanUserEditStory(ctx context.Context, userID string, storyID int32) bool {
 	if IsUserSuperAdmin(ctx, userID) {
 		return true
 	}
-	courseID, err := queries.GetCourseIdForStory(ctx, storyID)
+	courseID, err := storyOwnerCourse(ctx, storyID)
 	if err != nil {
 		return false
 	}
-	return isCourseAdminOf(ctx, userID, courseID.Int32)
+	return isCourseAdminOf(ctx, userID, courseID)
 }
 
 // GetUserCourseAdminRights returns all courses a user is admin of. Within a

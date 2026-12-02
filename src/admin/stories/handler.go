@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"glossias/src/auth"
 	"glossias/src/pkg/models"
 
 	"github.com/gorilla/mux"
@@ -54,6 +55,41 @@ func (h *Handler) validateStoryID(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// requireStoryEditor rejects callers who cannot edit the story in the {id} path
+// variable (super admin, or admin of the course that owns it). It runs after
+// validateStoryID so every {id} route is scoped by default; handlers that
+// authorize against a linked course instead (course links, the per-course
+// student roster) are registered with validateStoryID alone.
+func (h *Handler) requireStoryEditor(next http.HandlerFunc) http.HandlerFunc {
+	return h.validateStoryID(func(w http.ResponseWriter, r *http.Request) {
+		storyID, err := strconv.Atoi(mux.Vars(r)["id"])
+		if err != nil {
+			http.Error(w, "Invalid story ID", http.StatusBadRequest)
+			return
+		}
+		userID, ok := auth.GetUserIDWithOk(r)
+		if !ok {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if !models.CanUserEditStory(r.Context(), userID, int32(storyID)) {
+			http.Error(w, "Forbidden: not an admin of this story's course", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	})
+}
+
+// canAssignStoryCourse reports whether userID may set a story's owner course to
+// courseID: super admins anywhere, course admins only to courses they admin.
+// A nil course (no owner) is super admin only.
+func canAssignStoryCourse(r *http.Request, userID string, courseID *int) bool {
+	if courseID == nil {
+		return models.IsUserSuperAdmin(r.Context(), userID)
+	}
+	return models.IsUserCourseOrSuperAdmin(r.Context(), userID, int32(*courseID))
+}
+
 func (h *Handler) RegisterRoutes(r *mux.Router) {
 	// Base: /api/admin/stories
 	stories := r.PathPrefix("/stories").Subrouter()
@@ -66,17 +102,17 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 
 	// Individual story endpoints
 	stories.HandleFunc("", h.addStoryHandler).Methods("POST", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}", h.validateStoryID(h.editStoryHandler)).Methods("GET", "PUT", "DELETE", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/metadata", h.validateStoryID(h.metadataHandler)).Methods("GET", "PUT", "OPTIONS")
+	stories.HandleFunc("/{id:[0-9]+}", h.requireStoryEditor(h.editStoryHandler)).Methods("GET", "PUT", "DELETE", "OPTIONS")
+	stories.HandleFunc("/{id:[0-9]+}/metadata", h.requireStoryEditor(h.metadataHandler)).Methods("GET", "PUT", "OPTIONS")
 	stories.HandleFunc("/{id:[0-9]+}/courses", h.validateStoryID(h.storyCoursesHandler)).Methods("GET", "POST", "OPTIONS")
 	stories.HandleFunc("/{id:[0-9]+}/courses/{courseId:[0-9]+}", h.validateStoryID(h.unlinkStoryCourse)).Methods("DELETE", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/annotations", h.validateStoryID(h.annotationsHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/annotations", h.requireStoryEditor(h.annotationsHandler)).
 		Methods("GET", "POST", "PUT", "DELETE", "OPTIONS")
 
 	// Translation endpoints
-	stories.HandleFunc("/{id:[0-9]+}/translations", h.validateStoryID(h.translationsHandler)).Methods("GET", "PUT", "DELETE", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/translations/line", h.validateStoryID(h.lineTranslationHandler)).Methods("GET", "PUT", "DELETE", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/translations/lang/{lang}", h.validateStoryID(h.translationsByLanguageHandler)).Methods("GET", "OPTIONS")
+	stories.HandleFunc("/{id:[0-9]+}/translations", h.requireStoryEditor(h.translationsHandler)).Methods("GET", "PUT", "DELETE", "OPTIONS")
+	stories.HandleFunc("/{id:[0-9]+}/translations/line", h.requireStoryEditor(h.lineTranslationHandler)).Methods("GET", "PUT", "DELETE", "OPTIONS")
+	stories.HandleFunc("/{id:[0-9]+}/translations/lang/{lang}", h.requireStoryEditor(h.translationsByLanguageHandler)).Methods("GET", "OPTIONS")
 
 	// Audio upload endpoints
 	stories.HandleFunc("/audio/upload", h.audioUploadHandler).Methods("POST", "OPTIONS")
@@ -91,26 +127,26 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 	// Summer 2026 phase authoring (T7). Assets for these editors are attached to
 	// the owning target_vocabulary / recall_sentences row rather than registered
 	// in story_images; see phase_assets.go.
-	stories.HandleFunc("/{id:[0-9]+}/content-readiness", h.validateStoryID(h.contentReadinessHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/content-readiness", h.requireStoryEditor(h.contentReadinessHandler)).
 		Methods("GET", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/phase-assets/upload", h.validateStoryID(h.phaseAssetUploadHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/phase-assets/upload", h.requireStoryEditor(h.phaseAssetUploadHandler)).
 		Methods("POST", "OPTIONS")
 
-	stories.HandleFunc("/{id:[0-9]+}/target-vocabulary", h.validateStoryID(h.targetVocabularyHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/target-vocabulary", h.requireStoryEditor(h.targetVocabularyHandler)).
 		Methods("GET", "POST", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/target-vocabulary/{wordId:[0-9]+}", h.validateStoryID(h.targetVocabularyItemHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/target-vocabulary/{wordId:[0-9]+}", h.requireStoryEditor(h.targetVocabularyItemHandler)).
 		Methods("PUT", "DELETE", "OPTIONS")
 
-	stories.HandleFunc("/{id:[0-9]+}/produce", h.validateStoryID(h.produceHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/produce", h.requireStoryEditor(h.produceHandler)).
 		Methods("GET", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/produce/explanation", h.validateStoryID(h.produceExplanationHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/produce/explanation", h.requireStoryEditor(h.produceExplanationHandler)).
 		Methods("PUT", "DELETE", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/produce/segments/{order:[0-9]+}", h.validateStoryID(h.produceSegmentHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/produce/segments/{order:[0-9]+}", h.requireStoryEditor(h.produceSegmentHandler)).
 		Methods("PUT", "DELETE", "OPTIONS")
 
-	stories.HandleFunc("/{id:[0-9]+}/recall", h.validateStoryID(h.recallHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/recall", h.requireStoryEditor(h.recallHandler)).
 		Methods("GET", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/recall/sentences/{order:[0-9]+}", h.validateStoryID(h.recallSentenceHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/recall/sentences/{order:[0-9]+}", h.requireStoryEditor(h.recallSentenceHandler)).
 		Methods("PUT", "DELETE", "OPTIONS")
 
 	// Per-student performance on this story, the per-student answer drill-down,
@@ -118,13 +154,13 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 	// management.
 	stories.HandleFunc("/{id:[0-9]+}/students", h.validateStoryID(h.storyStudentsHandler)).
 		Methods("GET", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/students/{userId}", h.validateStoryID(h.storyStudentDrilldownHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/students/{userId}", h.requireStoryEditor(h.storyStudentDrilldownHandler)).
 		Methods("GET", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/students/{userId}/progress", h.validateStoryID(h.resetStudentProgressHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/students/{userId}/progress", h.requireStoryEditor(h.resetStudentProgressHandler)).
 		Methods("DELETE", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/students/{userId}/attempts", h.validateStoryID(h.studentAttemptsHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/students/{userId}/attempts", h.requireStoryEditor(h.studentAttemptsHandler)).
 		Methods("GET", "OPTIONS")
-	stories.HandleFunc("/{id:[0-9]+}/students/{userId}/attempts/{attempt:[0-9]+}", h.validateStoryID(h.deleteStudentAttemptHandler)).
+	stories.HandleFunc("/{id:[0-9]+}/students/{userId}/attempts/{attempt:[0-9]+}", h.requireStoryEditor(h.deleteStudentAttemptHandler)).
 		Methods("DELETE", "OPTIONS")
 }
 

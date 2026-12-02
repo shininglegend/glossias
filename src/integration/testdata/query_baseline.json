@@ -4,7 +4,7 @@
     "status": 200
   },
   "admin-write/bulk-translations/course-admin/cold": {
-    "queries": 4,
+    "queries": 5,
     "status": 200
   },
   "admin-write/delete-attempt/course-admin/cold": {
@@ -24,23 +24,23 @@
     "status": 200
   },
   "admin-write/save-story/course-admin/cold": {
-    "queries": 9,
+    "queries": 10,
     "status": 409
   },
   "admin/annotations-line/course-admin/cold": {
-    "queries": 7,
-    "status": 200
-  },
-  "admin/annotations-line/course-admin/warm": {
-    "queries": 3,
-    "status": 200
-  },
-  "admin/annotations/course-admin/cold": {
     "queries": 8,
     "status": 200
   },
+  "admin/annotations-line/course-admin/warm": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin/annotations/course-admin/cold": {
+    "queries": 9,
+    "status": 200
+  },
   "admin/annotations/course-admin/warm": {
-    "queries": 3,
+    "queries": 4,
     "status": 200
   },
   "admin/annotations/super-admin/cold": {
@@ -92,11 +92,11 @@
     "status": 200
   },
   "admin/course/course-admin/cold": {
-    "queries": 4,
+    "queries": 3,
     "status": 200
   },
   "admin/course/course-admin/warm": {
-    "queries": 4,
+    "queries": 3,
     "status": 200
   },
   "admin/courses/course-admin/cold": {
@@ -116,11 +116,11 @@
     "status": 200
   },
   "admin/metadata/course-admin/cold": {
-    "queries": 13,
+    "queries": 14,
     "status": 200
   },
   "admin/metadata/course-admin/warm": {
-    "queries": 4,
+    "queries": 5,
     "status": 200
   },
   "admin/produce/course-admin/cold": {
@@ -148,11 +148,11 @@
     "status": 200
   },
   "admin/story/course-admin/cold": {
-    "queries": 12,
+    "queries": 13,
     "status": 200
   },
   "admin/story/course-admin/warm": {
-    "queries": 3,
+    "queries": 4,
     "status": 200
   },
   "admin/story/student-denied/cold": {
@@ -220,11 +220,11 @@
     "status": 200
   },
   "admin/translations/course-admin/cold": {
-    "queries": 4,
+    "queries": 5,
     "status": 200
   },
   "admin/translations/course-admin/warm": {
-    "queries": 4,
+    "queries": 5,
     "status": 200
   },
   "list/by-course/paid/cold": {

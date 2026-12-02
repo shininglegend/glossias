@@ -76,6 +76,7 @@ func SaveStoryData(ctx context.Context, storyID int, story *Story) error {
 		if err != nil {
 			return err
 		}
+		forgetStoryCourse(ctx, int32(storyID))
 		if err := ensureOwnerLinked(txCtx, int32(storyID), story.Metadata.CourseID); err != nil {
 			return err
 		}

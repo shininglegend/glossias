@@ -4,6 +4,8 @@ Draft, December 2026. This turns the 2022 Hebrew workbook into graded online wor
 
 The design rests on one idea. **A worksheet is an ordered list of typed items, and each item is data, not code.** Every exercise in the workbook is one of eleven general item types with different settings. A worksheet that doesn't fit still ships the same day through two fallbacks. One is a free answer graded by the teacher or AI. The other is a printable page. A twelfth type can be added later as one renderer, one editor form and one grader in a registry. No database change is needed. Language-specific behavior (direction, font, accent and vowel handling, chart shapes) lives in a small language pack, so Greek reuses every type.
 
+**The editor is the most important part.** The Greek course will be built entirely in it, and the Hebrew professor will maintain every worksheet in it after the first import. See "Editor".
+
 The per-page inventory behind this spec is in `docs/worksheets/inventory/`. Read its README first: the five files number their new type codes independently, so codes clash between files. Match codes by name, not number.
 
 ## Open questions
@@ -16,10 +18,11 @@ Every question has a default. Work proceeds on the default until someone answers
 2. **Key coverage.** Do typed keys with answers in red exist for every worksheet from 7.1 to 28.1 and for every chart set from 07 to 24? For weeks 1–6, are the handwritten scans the only keys? *Default: yes to both. Typed keys are read directly; handwritten ones are transcribed by AI and checked by the professor.*
 3. **Course setup.** Do worksheets belong to the same Glossias course as the stories? *Default: same course.*
 4. **Populi.** Is a CSV export of the gradebook enough to move grades into Populi, or do grades need to sync automatically? *Default: CSV export.*
+5. **Next year's copy.** When a new term starts, should its course link to the same worksheets, so an edit shows up in both, or get its own copy? *Default: a copy, so this year's grades never change under students; linking stays available.*
 
 ### For the Hebrew professor
 
-1. **Feedback timing.** Should students see right or wrong as they answer each item, or only after submitting the worksheet? *Default: per item, with one try on choice items and three on typed items.*
+1. **Feedback timing.** Should students see right or wrong as they answer each item, or only after submitting the worksheet? *Default: per item. Each item gets one check, then shows the key, which matches how students self-check with the paper keys today.*
 2. **Final-form slips.** In early weeks, does writing מ for ם count as wrong? *Default: wrong, with feedback that names the slip.*
 3. **Logos counts.** Accept a range, or one exact number? *Default: the key's number; any other number goes to the teacher queue.*
 4. **Two-box items.** For "watch the video □ and listen to the audio □ (1 pt)", are both boxes needed for the point? *Default: yes.*
@@ -29,6 +32,8 @@ Every question has a default. Work proceeds on the default until someone answers
 
 1. **Accents and breathings.** Graded or ignored? *Default: ignored, like Hebrew vowels.*
 2. **Paradigm shapes.** Which tables appear: verb conjugations, noun and adjective declensions, principal parts? *Default: taken from the samples.*
+3. **Typing Greek.** What does the professor type polytonic Greek with today: an OS keyboard, a Word add-in, or copy and paste from Logos or Accordance? *Default: OS keyboard and paste, with the editor's mark palette as a backup.*
+4. **Two editing sessions.** Will the professor spend an hour building one worksheet from the samples while Titus watches? Those sessions decide what the editor polishes first. *Default: yes, once the editor core works.*
 
 ## Task breakdown
 
@@ -42,16 +47,21 @@ These tasks can run in parallel where dependencies allow, in the same style as `
 - [ ] **W6 — AI grading tier.** Generalize `src/pkg/models/ai_grading.go` to worksheet items. Adds versioned prompts, a grading log, a verdict cache, fail-open behavior on the existing `ai_grading` alert key, and routing to the teacher queue. *Depends on: W1, W3.* *Complexity: 7/10 · ~8 files.*
 - [ ] **W7 — Review queue and overrides.** A per-item queue across the class, teacher verdicts, and "promote to accepted answer". Changing a key re-grades existing answers, and points are never removed without confirmation. *Depends on: W4, W6.* *Complexity: 6/10 · ~10 files.*
 - [ ] **W8 — Gradebook.** A course-by-worksheet matrix, per-student drill-down, CSV export, and reading-speed history. *Depends on: W4.* *Complexity: 5/10 · ~8 files.*
-- [ ] **W9 — Admin editor.** Edit items in place on the student preview, with a form per type. Covers reorder, duplicate, image swap, media picker, review flags, publish/unpublish, revision history, and a check of point totals. *Depends on: W2, W4.* *Complexity: 9/10 · ~25 files. The professor lives here, so it gets the most polish.*
+- [ ] **W9 — Editor core.** The three-pane editor: outline, live canvas built from the student renderers, and inspector. Covers autosave, conflict detection, revision history with restore, soft delete, the publish checklist, and keyboard shortcuts. *Depends on: W2, W4, and the W5 renderers.* *Complexity: 9/10 · ~20 files.*
+- [ ] **W9a — Rich-text editing.** A TipTap (ProseMirror) editor that reads and writes the rich-text JSON. Covers language runs with bidi isolation, footnotes, speaker tags, person cues, media embeds, the mark palette, paste cleanup from Word, Logos and Accordance, and mixed-script warnings. *Depends on: W2.* *Complexity: 8/10 · ~12 files. Mixed right-to-left and left-to-right editing is the hardest UI in the project.*
+- [ ] **W9b — Item forms and answer tools.** An inspector form for each of the eleven types. Covers the accepted-answer list with its "graded as" preview, "try an answer" against the real grader, "suggest answers" from the AI, and saved item templates. *Depends on: W3, W6, W9.* *Complexity: 8/10 · ~18 files.*
+- [ ] **W9c — Quick entry and worksheet templates.** Paste lines of text to create items, using the quick-entry syntax. Worksheet templates with variables cover the weekly a/b/c sheets. Copy a worksheet or a whole set to another course. *Depends on: W9.* *Complexity: 6/10 · ~8 files.*
+- [ ] **W9d — Media tools.** Drag-and-drop upload onto any item or the library, trimming clips to start and end times, recording audio in the browser, and picture overlays (circle, arrow, negation sign, person cue). *Depends on: W9, W10.* *Complexity: 6/10 · ~10 files.*
+- [ ] **W17 — Professor editing sessions.** Each professor builds one real worksheet from scratch while Titus watches. Every hesitation and workaround goes on a list, and that list sets W9 polish priorities. Repeat after fixes. *Depends on: W9, W9a, W9b.* Not code; the single best test of the editor.
 - [ ] **W10 — Shared libraries.** Media resources the professor uploads or links, with drag-and-drop bulk upload and a "missing links" view. Passages that link Glossias stories or hold imported text, with line numbering and cantillation. A character and symbol legend. *Depends on: W1.* *Complexity: 5/10 · ~10 files.*
 - [ ] **W11 — Paradigm charts.** The chart model for Hebrew verb charts and, later, Greek paradigms, a generator that builds a chart from a template and verb list, cell storage that accumulates across worksheets, and hint panels from the notes pages. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~10 files.*
-- [ ] **W12 — Importer.** A command-line tool that turns the source `.docx` and PDF into draft worksheets. It reads typed keys from their red text, transcribes handwritten keys, crops images and drafts picture facts, has the model solve each item as a second source, and sets review flags. Drafts post to an admin import endpoint that validates them against W2. *Depends on: W1, W2. It adds its own admin import endpoint.* *Complexity: 8/10 · ~12 files.*
+- [ ] **W12 — Importer (Hebrew only, lower priority).** A command-line tool that turns the source `.docx` and PDF into draft worksheets. It reads typed keys from their red text, transcribes handwritten keys, crops images and drafts picture facts, has the model solve each item as a second source, and sets review flags. Drafts post to an admin import endpoint that validates them against W2. *Depends on: W1, W2. It adds its own admin import endpoint.* *Complexity: 8/10 · ~12 files.*
 - [ ] **W13 — Golden-set pilot.** Import the worksheets that have keys and score the importer against them. Tune its prompts until it meets the targets in "Pilot". *Depends on: W9, W12.* *Complexity: 5/10 · mostly not code.*
 - [ ] **W14 — Full import and professor review.** All 79 worksheets and 38 charts. *Depends on: W13.* Content work, not code.
 - [ ] **W15 — Student pilot.** A few students, one or two weeks of worksheets, then fixes. *Depends on: W5, W7, W8, W14 for the weeks being piloted.*
 - [ ] **W16 — Greek language pack.** Greek normalizer, font and keyboard notes, paradigm shapes from the Greek samples, and a Greek golden set. *Depends on: W3, W11, and the Greek samples.* *Complexity: 4/10 · ~8 files.*
 
-W1, W2, W3 and W10 can start immediately. W12 can start once the W2 schemas exist.
+W1, W2, W3 and W10 can start immediately. The editor (W9–W9d) is the critical path: start W9a as soon as W2 exists, and run W17 as early as the editor can build one worksheet. The importer only saves the Hebrew professor retyping existing content. Greek never uses it, so it can wait until the editor is solid, and the quick-entry paste in W9c covers much of the same ground.
 
 ## What the workbook contains
 
@@ -112,8 +122,9 @@ These come from the course owner and are settled.
 | Videos and audio | There is no master list. The professor uploads files or pastes links himself, so the media library must make that quick. Watching stays on the honor system. |
 | Stories | Stories 01–16 are on Populi and YouTube and can be brought into Glossias. Jonah is a printed comic that students buy. |
 | Languages | Hebrew first. Greek next, on the same engine, with samples from its professor shortly. |
+| Answer keys | Not secret. Students get the keys today and self-check on trust. The app still withholds an item's key until the student has checked that item, so a recorded score reflects a real attempt. After the check the key is shown. |
 | Reporting | A per-student gradebook. |
-| Content entry | AI drafts every worksheet from the source files. The professor reviews and fixes drafts in the admin editor, and can build new worksheets there unaided. |
+| Content entry | The editor comes first. The Hebrew professor reviews AI-imported drafts and maintains them there. The Greek professor builds everything there from scratch. |
 | Timeline | Within the 2026–27 academic year. |
 
 ## Where it lives
@@ -179,7 +190,7 @@ Every row on a worksheet is an item. Items are ordered and can nest one level de
 |---|---|
 | `type` | Registry key, for example `response`, `cloze`, `grid`. |
 | `config` | JSON validated against the type's schema; everything the student sees. |
-| `answer_key` | JSON validated against the type's key schema. **Never sent to a student before that item is graded.** It has its own column so a forgotten `omit` can't leak it. |
+| `answer_key` | JSON validated against the type's key schema. Sent to a student only after they have checked that item. Keys aren't secret, since students already get them on paper, but this keeps scores meaningful. The key has its own column so it is never sent by accident. |
 | `points` | The workbook's "(1 pt)". Zero for instructions. |
 | `grading` | `auto`, `auto_then_ai`, `ai`, `teacher`, `completion`, or `none`. Each type declares which modes it allows. |
 | `review_flags` | Set by the importer and cleared in the editor, for example `keys_disagree`, `low_confidence`, `crop_check`, `media_missing_url`, `source_typo`. A worksheet can't be published while any flag remains. |
@@ -405,7 +416,7 @@ The AI tier reuses the Produce grading client in `src/pkg/models/ai_grading.go`.
 
 ### Points
 
-Item points come from the workbook. `completion` items earn full points when ticked. `cloze`, `grid`, `match` and set answers earn points in proportion or all-or-nothing, as the key specifies. `group` applies its scoring rule. The worksheet score is the sum. Feedback timing and checks per item are worksheet settings with course defaults. With instant feedback and unlimited checks, students could guess their way through `choice` items. So the default allows one check per `choice` item and three per typed item.
+Item points come from the workbook. `completion` items earn full points when ticked. `cloze`, `grid`, `match` and set answers earn points in proportion or all-or-nothing, as the key specifies. `group` applies its scoring rule. The worksheet score is the sum. Feedback timing and checks per item are worksheet settings with course defaults. The default gives each item one check, after which the key is shown, matching today's paper self-check. A worksheet can allow more checks before the key appears.
 
 ## Student experience
 
@@ -422,16 +433,101 @@ Item points come from the workbook. `completion` items earn full points when tic
 
 - **Gradebook.** Students down the side, worksheets across the top, points in each cell and totals at the end. Clicking a cell shows that student's answers. Exports to CSV.
 - **Review queue.** Pending answers grouped by item, each with an accept, reject or partial verdict, optional feedback, and "add as accepted answer".
-- **Editor.** The student page shown with an edit control on every item. Covers:
-  - Add, delete, reorder and duplicate items.
-  - Change an item's type when the config carries over.
-  - Edit accepted answers and the mark mode.
-  - Replace an image or edit its picture facts.
-  - Link media, passages and charts.
-  - Clear review flags, and publish or unpublish.
-  - Undo any save through revision history.
-  - A warning when points don't add up to `expected_points`.
+- **Editor.** See "Editor" below.
 - **Answer changes after students submit.** Adding an accepted answer re-grades automatically. Removing one never takes points away without the teacher confirming.
+
+## Editor
+
+The editor is where the Greek course gets built from nothing and where the Hebrew course is maintained. It gets the most design and testing effort in the project.
+
+### Goals
+
+- A professor builds a 20-item worksheet from scratch in about 30 minutes, without help or documentation.
+- Fixing a typo or adding an accepted answer takes under 30 seconds: find the item, click it, type.
+- Nothing is ever lost: every change saves itself, and any earlier version can be restored.
+- A professor always sees exactly what students will see, and can test how an answer will be graded before publishing.
+
+### Layout
+
+There are three panes on a laptop screen. They collapse to one pane with tabs on smaller screens.
+
+| Pane | What it holds |
+|---|---|
+| Outline (left) | The worksheet's items as a compact list showing type, points, a flag for missing keys or media, and a running point total against `expected_points`. Drag to reorder (`@dnd-kit`, already in the app). |
+| Canvas (centre) | The worksheet drawn with the real student renderers. Click any item to select it; click text to edit it in place. |
+| Inspector (right) | Settings for the selected item: type, points, grading mode, accepted answers, mark mode, media, passage, and person cue. |
+
+A toolbar holds **Preview as student**, which hides all editing controls, **Try it**, **History** and **Publish**. Because the canvas uses the student renderers, the editor and the student view can't drift apart.
+
+### Adding items
+
+- **Insert menu** with plain names instead of type ids: Instructions, Checkbox task, Reading time, Short answer, Fill in the blanks, Multiple choice, Matching, Table or chart, Pick from passage, Printable page, Group with shared picture.
+- **Item templates.** Any finished item can be saved as a template. The workbook's common shapes ship as starting templates: dialogue verb fill, story comprehension question, speed-read, watch video, true/false. Templates are per course, so Greek gets its own.
+- **Keyboard.** Typing `/` opens the insert menu. Enter at the end of an item adds another of the same kind. Ctrl+D duplicates and Alt+↑/↓ moves an item. Ctrl+Z undoes across the whole worksheet.
+- **Quick entry.** Paste several lines and each becomes an item. Its small syntax is below.
+- **Worksheet templates.** Each main-workbook week repeats three sheet shapes. A template holds the shared skeleton with variables such as `{story}`, `{chapter}`, `{cards}` and `{lecture}`. Making "Worksheet 8.1" from the "a" template with story `02a` fills in "Watch Puppet Story 02a", "Story 02a Audio", the flashcard range and the media links. The professor then only writes that week's questions. Greek can define its own templates the same way.
+- **Copy.** Copy items between worksheets, copy a whole worksheet, or copy a course's set to next term's course.
+
+### Quick entry syntax
+
+Each pasted line is one item. The type is inferred, and the professor confirms it before anything is created.
+
+| Line | Becomes |
+|---|---|
+| `מִי שָׁמַע קוֹל נָחָשׁ (1 pt)` | Short answer; the points come from the end of the line. |
+| `(אֵלִיָּה) אֶת־מִי הִפְקַדְתָּ \| (מֹשֶׁה) אֶת־נְשִׂיאֵי הַמַּטֹּת [[הִפְקַדְתִּי]] (1 pt)` | Fill in the blanks. Each `[[answer]]` becomes a blank with that answer as its key, and `\|` splits the question from the answer frame. |
+| `{אֱמֶת / *שֶׁקֶר} הָאִשָּׁה שָׁלְחָה יַד־הָאִישׁ` | True/false; the `*` marks the correct word. The workbook's own `{אֱמֶת\שֶׁקֶר}` brace is also recognized. |
+| `Who fled? * מֹשֶׁה / אַהֲרֹן / פַּרְעֹה` | Multiple choice; `*` marks the correct option. |
+| `Watch "Puppet Story 01a" [] (3 pts)` | Checkbox task linked to that media name, created empty if it doesn't exist yet. |
+| `Speed-read Story 01a: __ min __ sec (1 pt)` | Reading time. |
+| `= Answer each question with a full sentence.` | Instructions. |
+
+Answers can also be pasted as a second block in the same order. That suits a key typed separately from the questions. Paste cleanup applies to all of it (see below).
+
+### Answer tools
+
+- **Accepted answers** are a list with "+ alternative". Beside each one the inspector shows **graded as**: the normalized form the grader compares, such as מצאת for מָצָאתָ. That makes consonant-only matching visible. It warns when two answers normalize to the same thing, or when an answer contains no target-language letters.
+- **Try an answer.** Type what a student might write and see the verdict from the real grader: exact match, the AI tier's verdict and feedback, or "goes to the teacher queue". AI tries are logged as previews and never touch the verdict cache.
+- **Suggest answers.** The AI drafts accepted answers and likely alternatives, such as other word orders, from the prompt, picture facts and passage. The professor ticks the ones to keep. The same button drafts picture facts for a new image.
+- **Mark mode** appears only when the course's level enables stricter modes, so the Hebrew course never shows it.
+
+### Typing Hebrew and Greek
+
+Professors type keys and prompts with full vowels or accents, and they mix them with English. That is the hardest part of the UI to get right.
+
+- **Language runs.** The rich-text editor (TipTap, built on ProseMirror, which stores JSON and fits the rich-text model) tags each run as target language or English. Typing with a Hebrew keyboard starts a Hebrew run automatically. Each run renders with bidi isolation, so punctuation and numbers land where the professor expects. Separate fields exist where the workbook separates them, such as a prompt and its answer frame, so most items never mix directions inside one field.
+- **Mark palette.** A small row of buttons inserts vowel points and dagesh for Hebrew, or accents, breathings and iota subscript for Greek. It is for professors whose keyboard lacks them; students never need it in this course.
+- **Paste cleanup.** Text pasted from Word, Logos, Accordance or a PDF is normalized to NFC. Invisible direction marks (LRM, RLM, embeddings) and stray formatting are removed, and Hebrew presentation forms are folded. Word's red text is kept as "answer" so a pasted key lands in the answer fields.
+- **Mixed-script warnings.** A word that mixes alphabets is underlined. Greek ο next to a Latin o, or a Latin v standing in for ν, looks right and silently breaks grading.
+
+### Media tools
+
+- Drop an image, audio file or video onto any item, option or group. It uploads and attaches in one step, and also lands in the media library.
+- Paste a YouTube or Populi link to embed it. A scrubber sets start and end times so an item can show one scene.
+- **Record audio** in the browser, for a pronunciation or a read-aloud prompt, without leaving the editor.
+- **Picture overlays.** Stamp a circle, arrow, negation sign or person-cue hand onto a picture. Overlays are stored as data on top of the image, so they stay editable and the same drawing can be reused with different marks. This replaces the Word layering the paper workbook relies on, which matters most for Greek worksheets built from scratch.
+
+### Charts
+
+The chart builder works like a small spreadsheet. Paste a table from Word or Excel and it becomes a grid. Click cells to mark them given, blank or not applicable. Pick a shape preset, such as Hebrew qatal or a Greek conjugation, to fill the headers, or define custom headers. Answer cells take a pasted key table in one step.
+
+### Safety
+
+- **Autosave** after every change, with a small "saved" indicator. There is no save button.
+- **History.** Every save is a revision. History lists them by time and editor, shows what changed, and restores any of them.
+- **Two editors at once.** Each save carries the version it started from. If someone else saved in between, the editor shows who and what changed, and offers to reload or keep both edits where they don't overlap. Live co-editing isn't needed.
+- **Editing a published worksheet.** A banner shows how many students have started it. Changing a key re-grades automatically (see "Teacher experience"). Deleting an item that has answers hides it from students but keeps it for the gradebook (soft delete).
+- **Publish checklist.** It lists errors that block publishing: an auto-graded item with no key, a media reference with no file or link, a group with no children. It also lists warnings that don't block: point total differs from `expected_points`, a picture with no picture facts, mixed-script words, unresolved import flags.
+
+### Permissions
+
+Course admins edit worksheets in their own courses, and super admins edit everything. These are Glossias's existing `course_admin` and `super_admin` roles. Students never see drafts.
+
+### How the editor gets tested
+
+- **Component tests** for every inspector form and the quick-entry parser, using the shared fixtures from W2.
+- **End-to-end tests** in Playwright, with Chromium already installed in the dev container. They build one worksheet of every item type from an empty course, preview it as a student, answer it, and check the grades.
+- **Professor sessions** (task W17). These matter more than any automated test. Each professor builds a real worksheet from scratch while Titus watches. The first Greek worksheet is the real acceptance test of the editor.
 
 ## Importer
 
@@ -507,6 +603,7 @@ CREATE TABLE worksheets (
     expected_points   NUMERIC,
     status            TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
     settings          JSONB NOT NULL DEFAULT '{}',
+    version           INTEGER NOT NULL DEFAULT 1, -- bumped on every save; detects editing conflicts
     source_ref        TEXT,
     created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -531,7 +628,17 @@ CREATE TABLE worksheet_items (
     answer_key      JSONB,
     points          NUMERIC NOT NULL DEFAULT 0,
     grading         TEXT NOT NULL,
-    review_flags    TEXT[] NOT NULL DEFAULT '{}'
+    review_flags    TEXT[] NOT NULL DEFAULT '{}',
+    deleted_at      TIMESTAMPTZ                -- soft delete once students have answered
+);
+
+CREATE TABLE worksheet_templates (            -- worksheet skeletons with {variables}, and saved item templates
+    template_id  SERIAL PRIMARY KEY,
+    course_id    INTEGER NOT NULL REFERENCES courses (course_id) ON DELETE CASCADE,
+    kind         TEXT NOT NULL CHECK (kind IN ('worksheet', 'item')),
+    name         TEXT NOT NULL,
+    body         JSONB NOT NULL,
+    UNIQUE (course_id, kind, name)
 );
 
 CREATE TABLE worksheet_revisions (            -- snapshot on every editor save

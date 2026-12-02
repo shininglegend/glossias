@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/response.answer_key.schema.json",
+  "title": "response answer key",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "accepted": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "aliases": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      }
+    },
+    "reference": { "type": "string" },
+    "rubric": { "type": "string" },
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "minLength": 1 }
+      }
+    },
+    "need": { "type": "integer", "minimum": 0 },
+    "credit": { "enum": ["all_or_nothing", "proportional", "at_least"] },
+    "match_count": { "type": "integer", "minimum": 1 }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "credit": { "const": "at_least" } },
+        "required": ["credit"]
+      },
+      "then": { "required": ["match_count"] }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/duration.config.schema.json",
+  "title": "duration config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt"],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "media_id": { "type": "integer", "minimum": 1 },
+    "pair_key": { "type": "string", "minLength": 1 }
+  }
+}

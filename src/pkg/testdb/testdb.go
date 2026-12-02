@@ -27,6 +27,7 @@ import (
 	"glossias/src/pkg/database"
 	"glossias/src/pkg/models"
 	"glossias/src/pkg/testdb/seed"
+	"glossias/src/pkg/worksheets"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -74,6 +75,7 @@ func Shared(t *testing.T) *Fixture {
 	t.Helper()
 	start(t)
 	models.SetDB(shared.Pool)
+	worksheets.SetDB(shared.Pool)
 	return shared
 }
 
@@ -90,9 +92,11 @@ func Fresh(t *testing.T) *Fixture {
 		t.Fatalf("clone test database: %v", err)
 	}
 	models.SetDB(pool)
+	worksheets.SetDB(pool)
 	models.ClearAllCache()
 	t.Cleanup(func() {
 		models.SetDB(shared.Pool)
+		worksheets.SetDB(shared.Pool)
 		models.ClearAllCache()
 		pool.Close()
 		if _, err := adminPool.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {

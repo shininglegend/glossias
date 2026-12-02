@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/grid.config.schema.json",
+  "title": "grid config",
+  "type": "object",
+  "additionalProperties": false,
+  "anyOf": [
+    { "required": ["columns", "rows", "cells"] },
+    { "required": ["chart_ref"] }
+  ],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "language": { "enum": ["target", "en", "translit", "notation", "number"] },
+    "columns": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/header" }
+    },
+    "rows": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/header" }
+    },
+    "cells": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/cell" }
+    },
+    "reference_panel": { "$ref": "richtext.schema.json" },
+    "chart_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows"],
+      "anyOf": [{ "required": ["chart_key"] }, { "required": ["chart_id"] }],
+      "properties": {
+        "chart_key": { "type": "string", "minLength": 1 },
+        "chart_id": { "type": "integer", "minimum": 1 },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "audio_media_id": { "type": "integer", "minimum": 1 }
+      }
+    }
+  },
+  "$defs": {
+    "header": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "$ref": "richtext.schema.json" }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": { "enum": ["given", "blank", "disabled"] },
+        "text": { "$ref": "richtext.schema.json" },
+        "input": { "enum": ["text", "dropdown"] },
+        "options": {
+          "type": "array",
+          "items": { "$ref": "richtext.schema.json" }
+        },
+        "pattern": { "type": "string" },
+        "language": { "enum": ["target", "en", "translit", "notation", "number"] }
+      }
+    }
+  }
+}

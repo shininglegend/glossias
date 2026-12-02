@@ -1,0 +1,164 @@
+{
+  "source": "Picture Workbook 1.1: draw a line from the letter to its name. Excerpt of the first block (gimel is the worked example already drawn). Names: gimel, dalet, vav, yod.",
+  "type": "match",
+  "grading": "auto",
+  "points": 1,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Draw a line from the letter to its name. The first has been done for you.",
+              "lang": "en"
+            }
+          ]
+        }
+      ]
+    },
+    "shuffle": ["letter"],
+    "columns": [
+      {
+        "id": "name",
+        "label": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "Name", "lang": "en" }]
+            }
+          ]
+        },
+        "entries": [
+          {
+            "id": "gimel",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "gimel", "lang": "en" }]
+                }
+              ]
+            }
+          },
+          {
+            "id": "dalet",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "dalet", "lang": "en" }]
+                }
+              ]
+            }
+          },
+          {
+            "id": "vav",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "vav", "lang": "en" }]
+                }
+              ]
+            }
+          },
+          {
+            "id": "yod",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "yod", "lang": "en" }]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "letter",
+        "label": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "Letter", "lang": "en" }]
+            }
+          ]
+        },
+        "entries": [
+          {
+            "id": "g",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "ג", "lang": "target" }]
+                }
+              ]
+            }
+          },
+          {
+            "id": "d",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "ד", "lang": "target" }]
+                }
+              ]
+            }
+          },
+          {
+            "id": "w",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "ו", "lang": "target" }]
+                }
+              ]
+            }
+          },
+          {
+            "id": "y",
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [{ "type": "text", "text": "י", "lang": "target" }]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "answer_key": {
+    "pairs": {
+      "gimel": "g",
+      "dalet": "d",
+      "vav": "w",
+      "yod": "y"
+    },
+    "chains": [
+      ["gimel", "g"],
+      ["dalet", "d"],
+      ["vav", "w"],
+      ["yod", "y"]
+    ]
+  }
+}

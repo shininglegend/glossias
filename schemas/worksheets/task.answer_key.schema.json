@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/task.answer_key.schema.json",
+  "title": "task answer key",
+  "type": "null"
+}

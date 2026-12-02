@@ -1,0 +1,27 @@
+{
+  "source": "Picture Workbook 1.1: write the English sound of בָּ. The workbook prints the answer \"bah\" on the worked example, and letter-name items accept aliases such as aleph/alef.",
+  "type": "response",
+  "grading": "auto",
+  "points": 1,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "Write the English sound of ", "lang": "en" },
+            { "type": "text", "text": "בָּ", "lang": "target" },
+            { "type": "text", "text": ".", "lang": "en" }
+          ]
+        }
+      ]
+    },
+    "language": "translit",
+    "size": "word"
+  },
+  "answer_key": {
+    "accepted": ["bah"],
+    "aliases": ["ba"]
+  }
+}

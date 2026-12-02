@@ -1,0 +1,22 @@
+{
+  "source": "Workbook 7.1 (p3): Speed-read Story 01a out loud, the first of the pair of timings on an \"a\" worksheet.",
+  "type": "duration",
+  "grading": "completion",
+  "points": 1,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "Speed-read Story 01a out loud.", "lang": "en" },
+            { "type": "media", "kind": "audio", "alt": "Story 01a Audio" }
+          ]
+        }
+      ]
+    },
+    "pair_key": "01a"
+  },
+  "answer_key": null
+}

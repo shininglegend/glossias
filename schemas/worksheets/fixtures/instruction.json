@@ -1,0 +1,27 @@
+{
+  "source": "Verb-chart keys, the note printed under a chart (\"Quiescent א and compensatory lengthening\"), which the editor shows as an instruction hint.",
+  "type": "instruction",
+  "grading": "none",
+  "points": 0,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "Quiescent ", "lang": "en" },
+            { "type": "text", "text": "א", "lang": "target", "bold": true },
+            { "type": "text", "text": " and compensatory lengthening.", "lang": "en" },
+            {
+              "type": "footnote",
+              "id": "1",
+              "text": "Shown after the chart is graded."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "answer_key": null
+}

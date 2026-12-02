@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/select.answer_key.schema.json",
+  "title": "select answer key",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["targets"],
+  "properties": {
+    "credit": { "enum": ["all_or_nothing", "proportional", "at_least"] },
+    "need": { "type": "integer", "minimum": 0 },
+    "match_count": { "type": "integer", "minimum": 1 },
+    "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["units"],
+        "properties": {
+          "label": { "type": "string" },
+          "units": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "selections": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["positions"],
+        "properties": {
+          "label": { "type": "string", "minLength": 1 },
+          "positions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["line", "text"],
+              "properties": {
+                "line": { "type": "integer", "minimum": 1 },
+                "token_start": { "type": "integer", "minimum": 0 },
+                "token_end": { "type": "integer", "minimum": 0 },
+                "text": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "credit": { "const": "at_least" } },
+        "required": ["credit"]
+      },
+      "then": { "required": ["match_count"] }
+    }
+  ]
+}

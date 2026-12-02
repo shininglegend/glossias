@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/group.config.schema.json",
+  "title": "group config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scoring"],
+  "properties": {
+    "stimulus": { "$ref": "richtext.schema.json" },
+    "image_media_id": { "type": "integer", "minimum": 1 },
+    "audio_media_id": { "type": "integer", "minimum": 1 },
+    "video_media_id": { "type": "integer", "minimum": 1 },
+    "passage_id": { "type": "integer", "minimum": 1 },
+    "legend": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "label"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "label": { "$ref": "richtext.schema.json" },
+          "image_media_id": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "layout": { "enum": ["stack", "sticky", "columns"] },
+    "scoring": { "enum": ["sum", "best_k", "all_or_nothing"] },
+    "best_k": { "type": "integer", "minimum": 1 },
+    "person_cue": { "$ref": "richtext.schema.json#/$defs/cue" },
+    "answer_as_addressed": { "type": "boolean" },
+    "picture_facts": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "scoring": { "const": "best_k" } },
+        "required": ["scoring"]
+      },
+      "then": { "required": ["best_k"] }
+    }
+  ]
+}

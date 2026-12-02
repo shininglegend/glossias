@@ -50,6 +50,7 @@ type Querier interface {
 	CountStoryRecallSentences(ctx context.Context, storyID int32) (int64, error)
 	CountStoryTargetVocabulary(ctx context.Context, storyID int32) (int64, error)
 	CountStoryVocabItems(ctx context.Context, storyID pgtype.Int4) (int64, error)
+	CountWorksheetGradingPrompts(ctx context.Context) (int64, error)
 	CourseHasSections(ctx context.Context, parentCourseID int32) (bool, error)
 	CourseIsSection(ctx context.Context, sectionCourseID int32) (bool, error)
 	// Anonymous time tracking queries
@@ -74,6 +75,17 @@ type Querier interface {
 	CreateTranslationRequest(ctx context.Context, arg CreateTranslationRequestParams) (CreateTranslationRequestRow, error)
 	// User management queries
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
+	CreateWorksheet(ctx context.Context, arg CreateWorksheetParams) (Worksheet, error)
+	CreateWorksheetChart(ctx context.Context, arg CreateWorksheetChartParams) (WorksheetChart, error)
+	CreateWorksheetEvent(ctx context.Context, arg CreateWorksheetEventParams) (WorksheetEvent, error)
+	CreateWorksheetItem(ctx context.Context, arg CreateWorksheetItemParams) (WorksheetItem, error)
+	// Worksheet module queries. JSON is bound as text and cast, because the pool
+	// runs the simple protocol, under which pgx sends []byte as bytea and jsonb
+	// rejects it.
+	CreateWorksheetMedia(ctx context.Context, arg CreateWorksheetMediaParams) (WorksheetMedium, error)
+	CreateWorksheetPassage(ctx context.Context, arg CreateWorksheetPassageParams) (WorksheetPassage, error)
+	CreateWorksheetRevision(ctx context.Context, arg CreateWorksheetRevisionParams) (WorksheetRevision, error)
+	CreateWorksheetTemplate(ctx context.Context, arg CreateWorksheetTemplateParams) (WorksheetTemplate, error)
 	DeleteAllGrammarForStory(ctx context.Context, storyID pgtype.Int4) error
 	DeleteAllLineAnnotations(ctx context.Context, arg DeleteAllLineAnnotationsParams) error
 	DeleteAllStoryAnnotations(ctx context.Context, storyID pgtype.Int4) error
@@ -138,6 +150,12 @@ type Querier interface {
 	DeleteUserStoryVocabIncorrect(ctx context.Context, arg DeleteUserStoryVocabIncorrectParams) (int64, error)
 	DeleteVocabularyItem(ctx context.Context, id int32) error
 	DeleteVocabularyItems(ctx context.Context, arg DeleteVocabularyItemsParams) error
+	DeleteWorksheet(ctx context.Context, worksheetID int32) error
+	DeleteWorksheetChart(ctx context.Context, chartID int32) error
+	DeleteWorksheetMedia(ctx context.Context, mediaID int32) error
+	DeleteWorksheetPassage(ctx context.Context, passageID int32) error
+	DeleteWorksheetSectionDates(ctx context.Context, arg DeleteWorksheetSectionDatesParams) error
+	DeleteWorksheetTemplate(ctx context.Context, templateID int32) error
 	DetachCourseSection(ctx context.Context, arg DetachCourseSectionParams) error
 	ExpireEntitlementsByPaymentIntent(ctx context.Context, stripePaymentIntentID pgtype.Text) (int64, error)
 	// FindExistingFootnotes: footnotes match on line and text only.
@@ -163,6 +181,7 @@ type Querier interface {
 	// produce_grading_active_prompt points at the one in use.
 	GetActiveProduceGradingPrompt(ctx context.Context) (ProduceGradingPrompt, error)
 	GetActiveTimeEntry(ctx context.Context, arg GetActiveTimeEntryParams) (UserTimeTracking, error)
+	GetActiveWorksheetGradingPrompt(ctx context.Context) (WorksheetGradingPrompt, error)
 	GetAdminCoursesForUser(ctx context.Context, userID string) ([]GetAdminCoursesForUserRow, error)
 	GetAllAnnotationsForStory(ctx context.Context, storyID pgtype.Int4) ([]GetAllAnnotationsForStoryRow, error)
 	GetAllGrammarForStory(ctx context.Context, storyID pgtype.Int4) ([]GetAllGrammarForStoryRow, error)
@@ -343,6 +362,20 @@ type Querier interface {
 	// admin and a course admin lookup per user.
 	GetUsersForCourseWithRoles(ctx context.Context, courseID int32) ([]GetUsersForCourseWithRolesRow, error)
 	GetVocabularyItems(ctx context.Context, arg GetVocabularyItemsParams) ([]VocabularyItem, error)
+	GetWorksheet(ctx context.Context, worksheetID int32) (Worksheet, error)
+	GetWorksheetAIVerdict(ctx context.Context, arg GetWorksheetAIVerdictParams) (WorksheetAiVerdict, error)
+	GetWorksheetByCode(ctx context.Context, arg GetWorksheetByCodeParams) (Worksheet, error)
+	GetWorksheetChart(ctx context.Context, chartID int32) (WorksheetChart, error)
+	GetWorksheetChartByKey(ctx context.Context, arg GetWorksheetChartByKeyParams) (WorksheetChart, error)
+	GetWorksheetGradingPrompt(ctx context.Context, id int32) (WorksheetGradingPrompt, error)
+	GetWorksheetGradingPromptByText(ctx context.Context, promptText string) (WorksheetGradingPrompt, error)
+	GetWorksheetItem(ctx context.Context, itemID int32) (WorksheetItem, error)
+	GetWorksheetMedia(ctx context.Context, mediaID int32) (WorksheetMedium, error)
+	GetWorksheetPassage(ctx context.Context, passageID int32) (WorksheetPassage, error)
+	GetWorksheetResponse(ctx context.Context, arg GetWorksheetResponseParams) (WorksheetResponse, error)
+	GetWorksheetRevision(ctx context.Context, revisionID int64) (WorksheetRevision, error)
+	GetWorksheetScore(ctx context.Context, arg GetWorksheetScoreParams) (WorksheetScore, error)
+	GetWorksheetTemplate(ctx context.Context, templateID int32) (WorksheetTemplate, error)
 	GradeProduceSubmission(ctx context.Context, arg GradeProduceSubmissionParams) error
 	// InsertAccessEntitlement: 0 rows means this Stripe session was already granted
 	// (the return-URL confirm and the webhook race each other). Comp grants carry a
@@ -368,6 +401,8 @@ type Querier interface {
 	// rows that reference users still have a parent. Never touches an existing
 	// row: a Clerk outage must not blank a stored email or name.
 	InsertUserIfMissing(ctx context.Context, userID string) error
+	InsertWorksheetGradingLog(ctx context.Context, arg InsertWorksheetGradingLogParams) (WorksheetGradingLog, error)
+	InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWorksheetGradingPromptParams) (WorksheetGradingPrompt, error)
 	IsUserAdminOfLinkedStory(ctx context.Context, arg IsUserAdminOfLinkedStoryParams) (bool, error)
 	IsUserEnrolledInCourse(ctx context.Context, arg IsUserEnrolledInCourseParams) (bool, error)
 	LineExists(ctx context.Context, arg LineExistsParams) (bool, error)
@@ -385,7 +420,10 @@ type Querier interface {
 	ListCoursesForStory(ctx context.Context, storyID int32) ([]ListCoursesForStoryRow, error)
 	ListGrammarPoints(ctx context.Context) ([]GrammarPoint, error)
 	ListLatestEntitlementsForCourseUsers(ctx context.Context, arg ListLatestEntitlementsForCourseUsersParams) ([]ListLatestEntitlementsForCourseUsersRow, error)
+	ListPendingTeacherResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error)
+	ListPendingTeacherResponsesByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetResponse, error)
 	ListProduceGradingPrompts(ctx context.Context) ([]ProduceGradingPrompt, error)
+	ListPublishedWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
 	ListStoryCourseIDs(ctx context.Context, storyID int32) ([]int32, error)
 	ListSuperAdmins(ctx context.Context) ([]ListSuperAdminsRow, error)
 	ListUserIDsForCourses(ctx context.Context, courseIds []int32) ([]string, error)
@@ -393,10 +431,27 @@ type Querier interface {
 	ListUserStoryAttemptSnapshots(ctx context.Context, arg ListUserStoryAttemptSnapshotsParams) ([]ListUserStoryAttemptSnapshotsRow, error)
 	ListUserStoryCompletedAttempts(ctx context.Context, arg ListUserStoryCompletedAttemptsParams) ([]ListUserStoryCompletedAttemptsRow, error)
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
+	ListWorksheetChartCells(ctx context.Context, arg ListWorksheetChartCellsParams) ([]WorksheetChartCell, error)
+	ListWorksheetChartsByCourse(ctx context.Context, courseID int32) ([]WorksheetChart, error)
+	ListWorksheetEvents(ctx context.Context, arg ListWorksheetEventsParams) ([]WorksheetEvent, error)
+	ListWorksheetGradingLogByItem(ctx context.Context, arg ListWorksheetGradingLogByItemParams) ([]WorksheetGradingLog, error)
+	ListWorksheetGradingPrompts(ctx context.Context) ([]WorksheetGradingPrompt, error)
+	ListWorksheetItems(ctx context.Context, worksheetID int32) ([]WorksheetItem, error)
+	ListWorksheetMediaByCourse(ctx context.Context, courseID int32) ([]WorksheetMedium, error)
+	ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error)
+	ListWorksheetPassagesForWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetPassage, error)
+	ListWorksheetResponsesForUser(ctx context.Context, arg ListWorksheetResponsesForUserParams) ([]WorksheetResponse, error)
+	ListWorksheetRevisions(ctx context.Context, arg ListWorksheetRevisionsParams) ([]WorksheetRevision, error)
+	ListWorksheetScoresByCourse(ctx context.Context, courseID int32) ([]ListWorksheetScoresByCourseRow, error)
+	ListWorksheetScoresByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetScore, error)
+	ListWorksheetSectionDates(ctx context.Context, worksheetID int32) ([]WorksheetSectionDate, error)
+	ListWorksheetTemplatesByCourse(ctx context.Context, courseID int32) ([]WorksheetTemplate, error)
+	ListWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
 	// MarkProduceGradingFailed stamps graded_at with no score so the student page
 	// can tell "grading failed" from "still waiting".
 	MarkProduceGradingFailed(ctx context.Context, id int32) error
 	MarkTranslationRequestComplete(ctx context.Context, arg MarkTranslationRequestCompleteParams) error
+	MaxWorksheetItemPosition(ctx context.Context, arg MaxWorksheetItemPositionParams) (int32, error)
 	// MergeTranslationRequestLines records revealed translation lines (1-based)
 	// in one statement: it creates the user's request for the story or merges
 	// the lines into it (sorted, no duplicates), and marks it complete when
@@ -431,8 +486,10 @@ type Querier interface {
 	SaveVocabIncorrectAnswer(ctx context.Context, arg SaveVocabIncorrectAnswerParams) error
 	SaveVocabScore(ctx context.Context, arg SaveVocabScoreParams) error
 	SetActiveProduceGradingPrompt(ctx context.Context, arg SetActiveProduceGradingPromptParams) error
+	SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetActiveWorksheetGradingPromptParams) error
 	SetUserStripeCustomerID(ctx context.Context, arg SetUserStripeCustomerIDParams) error
 	SettleStoryAttemptsAfter(ctx context.Context, arg SettleStoryAttemptsAfterParams) error
+	SoftDeleteWorksheetItem(ctx context.Context, itemID int32) (int64, error)
 	// StartProduceAttempt records when the student began a segment. A second call
 	// for the same segment is a no-op update so the original start is returned:
 	// the countdown cannot be reset by reloading.
@@ -461,6 +518,12 @@ type Querier interface {
 	UpdateVocabularyByPosition(ctx context.Context, arg UpdateVocabularyByPositionParams) error
 	UpdateVocabularyByWord(ctx context.Context, arg UpdateVocabularyByWordParams) error
 	UpdateVocabularyItem(ctx context.Context, arg UpdateVocabularyItemParams) error
+	UpdateWorksheet(ctx context.Context, arg UpdateWorksheetParams) (Worksheet, error)
+	UpdateWorksheetChart(ctx context.Context, arg UpdateWorksheetChartParams) (WorksheetChart, error)
+	UpdateWorksheetItem(ctx context.Context, arg UpdateWorksheetItemParams) (WorksheetItem, error)
+	UpdateWorksheetMedia(ctx context.Context, arg UpdateWorksheetMediaParams) (WorksheetMedium, error)
+	UpdateWorksheetPassage(ctx context.Context, arg UpdateWorksheetPassageParams) (WorksheetPassage, error)
+	UpdateWorksheetTemplate(ctx context.Context, arg UpdateWorksheetTemplateParams) (WorksheetTemplate, error)
 	UpsertLineTranslation(ctx context.Context, arg UpsertLineTranslationParams) error
 	// UpsertLineTranslations writes one language's translations for many lines.
 	// The caller must pass each line at most once: ON CONFLICT DO UPDATE cannot
@@ -474,6 +537,11 @@ type Querier interface {
 	UpsertStoryTitles(ctx context.Context, arg UpsertStoryTitlesParams) error
 	UpsertTimeEntry(ctx context.Context, arg UpsertTimeEntryParams) (UserTimeTracking, error)
 	UpsertUser(ctx context.Context, arg UpsertUserParams) (UpsertUserRow, error)
+	UpsertWorksheetAIVerdict(ctx context.Context, arg UpsertWorksheetAIVerdictParams) (WorksheetAiVerdict, error)
+	UpsertWorksheetChartCell(ctx context.Context, arg UpsertWorksheetChartCellParams) (WorksheetChartCell, error)
+	UpsertWorksheetResponse(ctx context.Context, arg UpsertWorksheetResponseParams) (WorksheetResponse, error)
+	UpsertWorksheetScore(ctx context.Context, arg UpsertWorksheetScoreParams) (WorksheetScore, error)
+	UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWorksheetSectionDatesParams) (WorksheetSectionDate, error)
 }
 
 var _ Querier = (*Queries)(nil)

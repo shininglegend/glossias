@@ -1,0 +1,25 @@
+{
+  "source": "Picture Workbook 1.1: trace the alef-bet (stroke-order row) and write it four times. Handwriting stays on paper.",
+  "type": "print",
+  "grading": "completion",
+  "points": 0,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Trace the alef-bet, then write the whole alef-bet four times.",
+              "lang": "en"
+            }
+          ]
+        }
+      ]
+    },
+    "pages": [{ "url": "workbook/picture/1.1-alef-bet-trace.png" }]
+  },
+  "answer_key": null
+}

@@ -1,9 +1,12 @@
 package seed
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
+
+	"glossias/schemas/worksheets"
 )
 
 func TestGenerateDeterministic(t *testing.T) {
@@ -76,6 +79,52 @@ func TestGenerateInvariants(t *testing.T) {
 				if o := row[2].(int32); o < 1 || o > 2 {
 					t.Fatalf("produce segment_order %d out of range", o)
 				}
+			}
+
+			sheets := map[[2]any]string{}
+			for _, ref := range ds.Worksheets {
+				sheets[[2]any{ref.CourseID, ref.Code}] = ref.Status
+			}
+			for _, course := range append(append([]int{}, ds.PaidCourses...), ds.TrialCourses...) {
+				if sheets[[2]any{course, "7.1"}] != "published" || sheets[[2]any{course, "7.2"}] != "draft" {
+					t.Errorf("course %d worksheets = %v", course, sheets)
+				}
+			}
+			items := ds.Table("worksheet_items")
+			col := func(name string) int {
+				for i, c := range items.Columns {
+					if c == name {
+						return i
+					}
+				}
+				t.Fatalf("worksheet_items has no %s", name)
+				return -1
+			}
+			typeCol, configCol, keyCol, gradingCol := col("type"), col("config"), col("answer_key"), col("grading")
+			parentCol := col("parent_id")
+			var children int
+			for _, row := range items.Rows {
+				itemType := row[typeCol].(string)
+				if err := registry.ValidateConfig(itemType, json.RawMessage(row[configCol].(string))); err != nil {
+					t.Errorf("%s config: %v", itemType, err)
+				}
+				if key, ok := row[keyCol].(string); ok {
+					if err := registry.ValidateAnswerKey(itemType, json.RawMessage(key)); err != nil {
+						t.Errorf("%s key: %v", itemType, err)
+					}
+				}
+				if !registry.AllowsGrading(itemType, row[gradingCol].(string)) {
+					t.Errorf("%s grading %s", itemType, row[gradingCol])
+				}
+				if row[parentCol] != nil {
+					children++
+				}
+			}
+			if children == 0 {
+				t.Error("no grouped worksheet items")
+			}
+			if spec.StudentsPerKind > 0 && len(ds.PaidCourses) > 0 && len(ds.Table("worksheet_responses").Rows) == 0 {
+				t.Error("no seeded worksheet responses")
 			}
 
 			emails := map[string]bool{}

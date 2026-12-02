@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/match.config.schema.json",
+  "title": "match config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["columns"],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "columns": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "entries"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "$ref": "richtext.schema.json" },
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "content"],
+              "properties": {
+                "id": { "type": "string", "minLength": 1 },
+                "content": { "$ref": "richtext.schema.json" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "shuffle": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

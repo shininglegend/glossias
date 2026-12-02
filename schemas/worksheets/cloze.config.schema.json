@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/cloze.config.schema.json",
+  "title": "cloze config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt"],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "language": { "enum": ["target", "en", "translit", "notation", "number"] },
+    "person_cue": { "$ref": "richtext.schema.json#/$defs/cue" },
+    "answer_as_addressed": { "type": "boolean" },
+    "picture_facts": { "type": "string" }
+  }
+}

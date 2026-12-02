@@ -389,3 +389,190 @@ type VocabularyItem struct {
 	PositionStart int32       `json:"position_start"`
 	PositionEnd   int32       `json:"position_end"`
 }
+
+type Worksheet struct {
+	WorksheetID    int32              `json:"worksheet_id"`
+	CourseID       int32              `json:"course_id"`
+	Code           string             `json:"code"`
+	Week           int32              `json:"week"`
+	Part           int32              `json:"part"`
+	Title          pgtype.Text        `json:"title"`
+	LanguageCode   string             `json:"language_code"`
+	StoryID        pgtype.Int4        `json:"story_id"`
+	ExpectedPoints pgtype.Numeric     `json:"expected_points"`
+	Status         string             `json:"status"`
+	AvailableFrom  pgtype.Timestamptz `json:"available_from"`
+	DueAt          pgtype.Timestamptz `json:"due_at"`
+	Settings       []byte             `json:"settings"`
+	Version        int32              `json:"version"`
+	SourceRef      pgtype.Text        `json:"source_ref"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorksheetAiVerdict struct {
+	ItemID           int32         `json:"item_id"`
+	PartKey          string        `json:"part_key"`
+	NormalizedAnswer string        `json:"normalized_answer"`
+	Verdict          string        `json:"verdict"`
+	Confidence       pgtype.Float4 `json:"confidence"`
+	Feedback         pgtype.Text   `json:"feedback"`
+	PromptVersion    pgtype.Int4   `json:"prompt_version"`
+}
+
+type WorksheetChart struct {
+	ChartID    int32  `json:"chart_id"`
+	CourseID   int32  `json:"course_id"`
+	ChartKey   string `json:"chart_key"`
+	Definition []byte `json:"definition"`
+	AnswerKey  []byte `json:"answer_key"`
+}
+
+type WorksheetChartCell struct {
+	UserID    string             `json:"user_id"`
+	ChartID   int32              `json:"chart_id"`
+	RowKey    string             `json:"row_key"`
+	ColKey    string             `json:"col_key"`
+	Value     string             `json:"value"`
+	Correct   pgtype.Bool        `json:"correct"`
+	UpdatedAt pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorksheetEvent struct {
+	ID          int64              `json:"id"`
+	UserID      string             `json:"user_id"`
+	WorksheetID int32              `json:"worksheet_id"`
+	ItemID      pgtype.Int4        `json:"item_id"`
+	PartKey     pgtype.Text        `json:"part_key"`
+	Event       string             `json:"event"`
+	Value       []byte             `json:"value"`
+	ActorID     pgtype.Text        `json:"actor_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorksheetGradingActivePrompt struct {
+	Singleton   bool               `json:"singleton"`
+	PromptID    int32              `json:"prompt_id"`
+	ActivatedBy pgtype.Text        `json:"activated_by"`
+	ActivatedAt pgtype.Timestamptz `json:"activated_at"`
+}
+
+type WorksheetGradingLog struct {
+	ID                   int32              `json:"id"`
+	UserID               string             `json:"user_id"`
+	WorksheetID          int32              `json:"worksheet_id"`
+	ItemID               int32              `json:"item_id"`
+	PartKey              string             `json:"part_key"`
+	StudentAnswer        string             `json:"student_answer"`
+	ReferenceAnswer      string             `json:"reference_answer"`
+	Model                pgtype.Text        `json:"model"`
+	UserPrompt           pgtype.Text        `json:"user_prompt"`
+	RawResponse          pgtype.Text        `json:"raw_response"`
+	StopReason           pgtype.Text        `json:"stop_reason"`
+	InputTokens          pgtype.Int4        `json:"input_tokens"`
+	OutputTokens         pgtype.Int4        `json:"output_tokens"`
+	CacheReadInputTokens pgtype.Int4        `json:"cache_read_input_tokens"`
+	LatencyMs            pgtype.Int4        `json:"latency_ms"`
+	Verdict              pgtype.Text        `json:"verdict"`
+	Confidence           pgtype.Float4      `json:"confidence"`
+	Feedback             pgtype.Text        `json:"feedback"`
+	Error                pgtype.Text        `json:"error"`
+	PromptID             pgtype.Int4        `json:"prompt_id"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorksheetGradingPrompt struct {
+	ID         int32              `json:"id"`
+	PromptText string             `json:"prompt_text"`
+	Note       pgtype.Text        `json:"note"`
+	CreatedBy  pgtype.Text        `json:"created_by"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type WorksheetItem struct {
+	ItemID        int32              `json:"item_id"`
+	WorksheetID   int32              `json:"worksheet_id"`
+	ParentID      pgtype.Int4        `json:"parent_id"`
+	Position      int32              `json:"position"`
+	Type          string             `json:"type"`
+	SchemaVersion int32              `json:"schema_version"`
+	Config        []byte             `json:"config"`
+	AnswerKey     []byte             `json:"answer_key"`
+	Points        pgtype.Numeric     `json:"points"`
+	Grading       string             `json:"grading"`
+	GradedMarks   []string           `json:"graded_marks"`
+	PassageID     pgtype.Int4        `json:"passage_id"`
+	ReviewFlags   []string           `json:"review_flags"`
+	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
+}
+
+type WorksheetMedium struct {
+	MediaID  int32       `json:"media_id"`
+	CourseID int32       `json:"course_id"`
+	Name     string      `json:"name"`
+	Kind     string      `json:"kind"`
+	Url      pgtype.Text `json:"url"`
+	Bucket   pgtype.Text `json:"bucket"`
+	FilePath pgtype.Text `json:"file_path"`
+	StoryID  pgtype.Int4 `json:"story_id"`
+}
+
+type WorksheetPassage struct {
+	PassageID    int32       `json:"passage_id"`
+	CourseID     int32       `json:"course_id"`
+	Name         string      `json:"name"`
+	StoryID      pgtype.Int4 `json:"story_id"`
+	Lines        []byte      `json:"lines"`
+	LanguageCode string      `json:"language_code"`
+}
+
+type WorksheetResponse struct {
+	UserID        string             `json:"user_id"`
+	ItemID        int32              `json:"item_id"`
+	PartKey       string             `json:"part_key"`
+	WorksheetID   int32              `json:"worksheet_id"`
+	Value         []byte             `json:"value"`
+	State         string             `json:"state"`
+	VerdictSource pgtype.Text        `json:"verdict_source"`
+	AiConfidence  pgtype.Float4      `json:"ai_confidence"`
+	Feedback      pgtype.Text        `json:"feedback"`
+	PointsAwarded pgtype.Numeric     `json:"points_awarded"`
+	ChecksUsed    int32              `json:"checks_used"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	GradedAt      pgtype.Timestamptz `json:"graded_at"`
+}
+
+type WorksheetRevision struct {
+	RevisionID  int64              `json:"revision_id"`
+	WorksheetID int32              `json:"worksheet_id"`
+	Snapshot    []byte             `json:"snapshot"`
+	Reason      string             `json:"reason"`
+	SavedBy     pgtype.Text        `json:"saved_by"`
+	SavedAt     pgtype.Timestamptz `json:"saved_at"`
+}
+
+type WorksheetScore struct {
+	UserID       string             `json:"user_id"`
+	WorksheetID  int32              `json:"worksheet_id"`
+	Status       string             `json:"status"`
+	Points       pgtype.Numeric     `json:"points"`
+	MaxPoints    pgtype.Numeric     `json:"max_points"`
+	PendingCount int32              `json:"pending_count"`
+	SubmittedAt  pgtype.Timestamptz `json:"submitted_at"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
+type WorksheetSectionDate struct {
+	SectionCourseID int32              `json:"section_course_id"`
+	WorksheetID     int32              `json:"worksheet_id"`
+	AvailableFrom   pgtype.Timestamptz `json:"available_from"`
+	DueAt           pgtype.Timestamptz `json:"due_at"`
+}
+
+type WorksheetTemplate struct {
+	TemplateID int32  `json:"template_id"`
+	CourseID   int32  `json:"course_id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Body       []byte `json:"body"`
+}

@@ -7,6 +7,7 @@ import (
 	"glossias/src/logging"
 	"glossias/src/pkg/database"
 	"glossias/src/pkg/models"
+	"glossias/src/pkg/worksheets"
 	"glossias/src/server"
 	"log"
 	"log/slog"
@@ -69,6 +70,7 @@ func main() {
 	defer db.Close()
 	// Set the DB for the models package
 	models.SetDB(db.RawConn())
+	worksheets.SetDB(db.RawConn())
 	// Set the storage client for the models package
 	storageUrl := os.Getenv("STORAGE_URL")
 	storageKey := os.Getenv("STORAGE_API_KEY")

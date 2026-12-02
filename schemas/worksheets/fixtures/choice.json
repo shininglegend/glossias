@@ -1,0 +1,52 @@
+{
+  "source": "Workbook p.36 true/false brace: {אֱמֶת\\שֶׁקֶר} הָיָה רָעָב בַּנֶּגֶב. The brace is a two-option toggle. The inventory does not record which option is correct; the key shows the shape.",
+  "type": "choice",
+  "grading": "auto",
+  "points": 1,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "הָיָה רָעָב בַּנֶּגֶב", "lang": "target" }
+          ]
+        }
+      ]
+    },
+    "select": "single",
+    "multi": false,
+    "layout": "toggle",
+    "shuffle": false,
+    "options": [
+      {
+        "id": "emet",
+        "content": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "אֱמֶת", "lang": "target" }]
+            }
+          ]
+        }
+      },
+      {
+        "id": "sheker",
+        "content": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "שֶׁקֶר", "lang": "target" }]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "answer_key": {
+    "correct": ["emet"]
+  }
+}

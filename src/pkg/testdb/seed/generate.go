@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"glossias/src/pkg/models"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Table is the rows for one database table, in COPY order.
@@ -44,6 +46,18 @@ type Dataset struct {
 	Progress map[string][]int
 	// Archived lists, per student, the stories with a completed attempt.
 	Archived map[string][]int
+	// Worksheets lists the sheets generated for each course.
+	Worksheets []WorksheetRef
+}
+
+// WorksheetRef identifies a generated worksheet. ResponseItemID is the
+// auto-graded response item on a published sheet, or 0 on a draft.
+type WorksheetRef struct {
+	ID             int
+	CourseID       int
+	Code           string
+	Status         string
+	ResponseItemID int
 }
 
 // StoriesInCourse returns the ids of stories linked to courseID.
@@ -187,12 +201,29 @@ func Generate(spec Spec) *Dataset {
 	g.table("story_attempts", "", "user_id", "story_id", "attempt_number", "started_at", "completed_at")
 	g.table("story_attempt_score_snapshots", "", "attempt_id", "snapshot", "snapshot_at")
 
+	g.table("worksheet_media", "media_id", "media_id", "course_id", "name", "kind", "url", "bucket", "file_path", "story_id")
+	g.table("worksheet_passages", "passage_id", "passage_id", "course_id", "name", "story_id", "lines", "language_code")
+	g.table("worksheets", "worksheet_id", "worksheet_id", "course_id", "code", "week", "part", "title", "language_code", "story_id", "expected_points", "status", "available_from", "due_at", "settings", "version", "source_ref", "created_at", "updated_at")
+	g.table("worksheet_items", "item_id", "item_id", "worksheet_id", "parent_id", "position", "type", "schema_version", "config", "answer_key", "points", "grading", "graded_marks", "passage_id", "review_flags", "deleted_at")
+	g.table("worksheet_templates", "template_id", "template_id", "course_id", "kind", "name", "body")
+	g.table("worksheet_revisions", "", "worksheet_id", "snapshot", "reason", "saved_by", "saved_at")
+	g.table("worksheet_charts", "chart_id", "chart_id", "course_id", "chart_key", "definition", "answer_key")
+	g.table("worksheet_responses", "", "user_id", "item_id", "part_key", "worksheet_id", "value", "state", "verdict_source", "ai_confidence", "feedback", "points_awarded", "checks_used", "updated_at", "graded_at")
+	g.table("worksheet_chart_cells", "", "user_id", "chart_id", "row_key", "col_key", "value", "correct", "updated_at")
+	g.table("worksheet_events", "", "user_id", "worksheet_id", "item_id", "part_key", "event", "value", "actor_id", "created_at")
+	g.table("worksheet_scores", "", "user_id", "worksheet_id", "status", "points", "max_points", "pending_count", "submitted_at", "updated_at")
+	g.table("worksheet_ai_verdicts", "", "item_id", "part_key", "normalized_answer", "verdict", "confidence", "feedback", "prompt_version")
+	g.table("worksheet_grading_prompts", "id", "id", "prompt_text", "note", "created_by", "created_at")
+	g.table("worksheet_grading_active_prompt", "", "singleton", "prompt_id", "activated_by", "activated_at")
+	g.table("worksheet_grading_log", "id", "id", "user_id", "worksheet_id", "item_id", "part_key", "student_answer", "reference_answer", "model", "user_prompt", "raw_response", "stop_reason", "input_tokens", "output_tokens", "cache_read_input_tokens", "latency_ms", "verdict", "confidence", "feedback", "error", "prompt_id", "created_at")
+
 	g.courses()
 	g.people()
 	for i := range spec.Stories {
 		g.story(i + 1)
 	}
 	g.progress()
+	g.worksheets()
 	return g.ds
 }
 
@@ -476,4 +507,161 @@ func (g *gen) progress() {
 			}
 		}
 	}
+}
+
+// worksheets adds one published sheet and one draft to every course, plus a
+// student's in-progress answer on the first paid course. Configs are valid
+// against the item-type schemas.
+func (g *gen) worksheets() {
+	now := g.spec.Now
+	g.add("worksheet_grading_prompts", int32(1),
+		"Grade the student's answer. Reply with correct, partially_correct, or incorrect, a confidence, and one sentence of feedback.",
+		"seed default", g.ds.SuperAdmin, now)
+	g.add("worksheet_grading_active_prompt", true, int32(1), g.ds.SuperAdmin, now)
+
+	var itemID int32
+	var sheetID int32
+	var logged bool
+	courses := append(append([]int{}, g.ds.PaidCourses...), g.ds.TrialCourses...)
+	for _, course := range courses {
+		var story any
+		if id, ok := g.storyInCourse(course); ok {
+			story = id
+		}
+		g.add("worksheet_media", int32(course), int32(course), "Puppet Story 01a", "youtube",
+			"https://video.example.test/puppet-01a", nil, nil, story)
+		g.add("worksheet_passages", int32(course), int32(course), "Story 01a", story,
+			seedJSON([]any{map[string]any{"label": "1", "text": "yoshev", "tokens": []string{"yoshev"}}}),
+			"he")
+		g.add("worksheet_charts", int32(course), int32(course), "07-paal-qatal",
+			seedJSON(map[string]any{"shape": "qatal", "rows": []string{"מָצָא", "שָׁמַע", "קָרַב"}}),
+			seedJSON(map[string]any{"cells": map[string]any{}}))
+		g.add("worksheet_templates", int32(course), int32(course), "worksheet", "weekly-a",
+			seedJSON(map[string]any{"code": "{week}.{part}"}))
+
+		published := g.seedSheet(course, &sheetID, &itemID, "7.1", "Story 01a", "published", story, now)
+		g.seedSheet(course, &sheetID, &itemID, "7.2", "Story 01b", "draft", nil, now)
+
+		if !logged && len(g.ds.PaidCourses) > 0 && course == g.ds.PaidCourses[0] && len(g.ds.Students[KindPaid]) > 0 && published.ResponseItemID != 0 {
+			user := g.ds.Students[KindPaid][0]
+			g.add("worksheet_responses", user, int32(published.ResponseItemID), "", int32(published.ID),
+				seedJSON(map[string]any{"text": "bah"}), "saved", nil, nil, nil, nil, int32(0), now, nil)
+			g.add("worksheet_chart_cells", user, int32(course), "מָצָא", "אני", "מצאתי", nil, now)
+			g.add("worksheet_events", user, int32(published.ID), int32(published.ResponseItemID), "", "check",
+				seedJSON(map[string]any{"state": "saved"}), nil, now)
+			g.add("worksheet_scores", user, int32(published.ID), "in_progress", seedNum("0"), seedNum("20"), int32(0), nil, now)
+			g.add("worksheet_ai_verdicts", int32(published.ResponseItemID), "", "bah", "correct", float32(0.95), nil, int32(1))
+			g.add("worksheet_grading_log", int32(1), user, int32(published.ID), int32(published.ResponseItemID), "",
+				"bah", "bah", "claude", nil, nil, nil, nil, nil, nil, nil, "correct", float32(0.95), nil, nil, int32(1), now)
+			logged = true
+		}
+	}
+}
+
+func (g *gen) seedSheet(course int, sheetID, itemID *int32, code, title, status string, story any, now time.Time) WorksheetRef {
+	*sheetID++
+	id := *sheetID
+	var due any
+	if status == "published" {
+		due = now.Add(14 * 24 * time.Hour)
+	}
+	g.add("worksheets", id, int32(course), code, int32(7), int32(code[len(code)-1]-'0'), title, "he", story,
+		seedNum("20"), status, nil, due,
+		`{"feedback":"per_item","checks_per_item":1,"graded_marks":[]}`,
+		int32(1), "workbook/"+code, now, now)
+	ref := WorksheetRef{ID: int(id), CourseID: course, Code: code, Status: status}
+	if status == "published" {
+		g.add("worksheet_revisions", id, seedJSON(map[string]any{"code": code}), "import", g.ds.CourseAdmins[course], now)
+		ref.ResponseItemID = g.seedPublishedItems(id, int32(course), itemID)
+	} else {
+		g.seedItem(itemID, id, nil, 1, "instruction", "none", seedNum("0"),
+			seedJSON(map[string]any{"prompt": seedDoc("Directions for the next story.", "en")}), nil, nil)
+	}
+	g.ds.Worksheets = append(g.ds.Worksheets, ref)
+	return ref
+}
+
+func (g *gen) seedPublishedItems(sheetID, courseID int32, itemID *int32) int {
+	g.seedItem(itemID, sheetID, nil, 1, "instruction", "none", seedNum("0"),
+		seedJSON(map[string]any{"prompt": seedDoc("Watch the story, then answer.", "en")}), nil, nil)
+	g.seedItem(itemID, sheetID, nil, 2, "task", "completion", seedNum("1"),
+		seedJSON(map[string]any{
+			"boxes": 1,
+			"checks": []any{map[string]any{
+				"id": "watch", "label": seedDoc("Watch Puppet Story 01a", "en"), "media_id": courseID,
+			}},
+		}), nil, nil)
+	g.seedItem(itemID, sheetID, nil, 3, "duration", "completion", seedNum("1"),
+		seedJSON(map[string]any{"prompt": seedDoc("Speed-read Story 01a out loud.", "en"), "pair_key": "01a"}), nil, nil)
+	responseID := g.seedItem(itemID, sheetID, nil, 4, "response", "auto", seedNum("1"),
+		seedJSON(map[string]any{
+			"prompt": seedDoc("Write the English sound.", "en"), "language": "translit", "size": "word",
+		}),
+		seedJSON(map[string]any{"accepted": []string{"bah"}}), nil)
+	groupID := g.seedItem(itemID, sheetID, nil, 5, "group", "none", seedNum("0"),
+		seedJSON(map[string]any{
+			"scoring": "sum", "picture_facts": "People behind a table; arrows mark what is lifted.",
+			"stimulus": seedDoc("Answer the questions about this picture.", "en"),
+		}), nil, nil)
+	g.seedItem(itemID, sheetID, groupID, 1, "response", "auto_then_ai", seedNum("1"),
+		seedJSON(map[string]any{
+			"prompt": seedDoc("Did the man find a lamb?", "en"), "language": "target", "size": "sentence",
+		}), nil, nil)
+	g.seedItem(itemID, sheetID, nil, 6, "select", "auto", seedNum("1"),
+		seedJSON(map[string]any{
+			"prompt": seedDoc("Find the form in the passage.", "en"), "unit": "word",
+			"passage_id": courseID, "max_selections": 1,
+		}),
+		seedJSON(map[string]any{
+			"targets": []any{map[string]any{"label": "form", "units": []int{0}}},
+			"selections": []any{map[string]any{
+				"label":     "form",
+				"positions": []any{map[string]any{"line": 1, "token_start": 0, "token_end": 1, "text": "yoshev"}},
+			}},
+		}), courseID)
+	return int(responseID)
+}
+
+func (g *gen) seedItem(itemID *int32, sheetID int32, parent any, position int32, kind, grading string, points pgtype.Numeric, config string, answer any, passage any) int32 {
+	*itemID++
+	id := *itemID
+	g.add("worksheet_items", id, sheetID, parent, position, kind, int32(1), config, answer, points, grading, nil, passage, []string{}, nil)
+	return id
+}
+
+func (g *gen) storyInCourse(course int) (int32, bool) {
+	for _, s := range g.ds.Stories {
+		for _, c := range s.Courses {
+			if c == course {
+				return int32(s.ID), true
+			}
+		}
+	}
+	return 0, false
+}
+
+func seedDoc(text, lang string) map[string]any {
+	return map[string]any{
+		"type": "doc",
+		"content": []any{map[string]any{
+			"type":    "paragraph",
+			"content": []any{map[string]any{"type": "text", "text": text, "lang": lang}},
+		}},
+	}
+}
+
+func seedJSON(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+func seedNum(s string) pgtype.Numeric {
+	var n pgtype.Numeric
+	if err := n.Scan(s); err != nil {
+		panic(err)
+	}
+	return n
 }

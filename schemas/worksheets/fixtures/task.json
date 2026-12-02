@@ -1,0 +1,41 @@
+{
+  "source": "Workbook 7.1 (p3): Watch \"Story 01a Video\" and listen \"Story 01a Audio\" with text. Both boxes are required for the 1 point.",
+  "type": "task",
+  "grading": "completion",
+  "points": 1,
+  "config": {
+    "boxes": 2,
+    "checks": [
+      {
+        "id": "video",
+        "label": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                { "type": "text", "text": "Watch ", "lang": "en" },
+                { "type": "link", "target": "media", "name": "Story 01a Video" }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "audio",
+        "label": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                { "type": "text", "text": "Listen to \"Story 01a Audio\" with text", "lang": "en" }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "answer_key": null
+}

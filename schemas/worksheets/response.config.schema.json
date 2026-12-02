@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/response.config.schema.json",
+  "title": "response config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt", "language", "size"],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "language": { "enum": ["target", "en", "translit", "notation", "number"] },
+    "size": { "enum": ["word", "phrase", "sentence", "paragraph"] },
+    "answer_shape": { "enum": ["single", "set"] },
+    "slots": { "type": "integer", "minimum": 1 },
+    "timer_seconds": { "type": "integer", "minimum": 1 },
+    "required_words": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lexemes", "count"],
+      "properties": {
+        "lexemes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "count": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "person_cue": { "$ref": "richtext.schema.json#/$defs/cue" },
+    "answer_as_addressed": { "type": "boolean" },
+    "picture_facts": { "type": "string" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "answer_shape": { "const": "set" } },
+        "required": ["answer_shape"]
+      },
+      "then": { "required": ["slots"] }
+    }
+  ]
+}

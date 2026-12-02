@@ -1,0 +1,40 @@
+{
+  "source": "Picture Workbook imperative set: each picture shows people behind a table, and arrows mark which objects are lifted. The group keeps that picture (and the person cue) for the questions under it. David is one of the recurring characters.",
+  "type": "group",
+  "grading": "none",
+  "points": 0,
+  "config": {
+    "scoring": "sum",
+    "layout": "sticky",
+    "person_cue": "2ms",
+    "picture_facts": "People stand behind a table of objects. Arrows above some objects mark what is lifted; a negation circle is absent. One panel.",
+    "stimulus": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "person_cue", "cue": "2ms" },
+            { "type": "text", "text": " Answer as the person addressed.", "lang": "en" },
+            { "type": "legend", "name": "David" }
+          ]
+        }
+      ]
+    },
+    "legend": [
+      {
+        "name": "David",
+        "label": {
+          "type": "doc",
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [{ "type": "text", "text": "David", "lang": "en" }]
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "answer_key": null
+}

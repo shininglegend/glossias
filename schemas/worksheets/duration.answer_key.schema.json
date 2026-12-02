@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/duration.answer_key.schema.json",
+  "title": "duration answer key",
+  "type": "null"
+}

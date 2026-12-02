@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/select.config.schema.json",
+  "title": "select config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt", "unit"],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "passage_id": { "type": "integer", "minimum": 1 },
+    "unit": { "enum": ["word", "phrase", "line"] },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "max_selections": { "type": "integer", "minimum": 1 }
+  }
+}

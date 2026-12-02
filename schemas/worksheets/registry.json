@@ -1,0 +1,81 @@
+{
+  "types": [
+    {
+      "name": "instruction",
+      "schema_version": 1,
+      "grading": ["none"],
+      "config_schema": "instruction.config.schema.json",
+      "answer_key_schema": "instruction.answer_key.schema.json"
+    },
+    {
+      "name": "task",
+      "schema_version": 1,
+      "grading": ["completion"],
+      "config_schema": "task.config.schema.json",
+      "answer_key_schema": "task.answer_key.schema.json"
+    },
+    {
+      "name": "duration",
+      "schema_version": 1,
+      "grading": ["completion"],
+      "config_schema": "duration.config.schema.json",
+      "answer_key_schema": "duration.answer_key.schema.json"
+    },
+    {
+      "name": "response",
+      "schema_version": 1,
+      "grading": ["auto", "auto_then_ai", "ai", "teacher", "completion"],
+      "config_schema": "response.config.schema.json",
+      "answer_key_schema": "response.answer_key.schema.json"
+    },
+    {
+      "name": "cloze",
+      "schema_version": 1,
+      "grading": ["auto", "auto_then_ai"],
+      "config_schema": "cloze.config.schema.json",
+      "answer_key_schema": "cloze.answer_key.schema.json"
+    },
+    {
+      "name": "choice",
+      "schema_version": 1,
+      "grading": ["auto"],
+      "config_schema": "choice.config.schema.json",
+      "answer_key_schema": "choice.answer_key.schema.json"
+    },
+    {
+      "name": "match",
+      "schema_version": 1,
+      "grading": ["auto"],
+      "config_schema": "match.config.schema.json",
+      "answer_key_schema": "match.answer_key.schema.json"
+    },
+    {
+      "name": "grid",
+      "schema_version": 1,
+      "grading": ["auto"],
+      "config_schema": "grid.config.schema.json",
+      "answer_key_schema": "grid.answer_key.schema.json"
+    },
+    {
+      "name": "select",
+      "schema_version": 1,
+      "grading": ["auto", "teacher", "ai"],
+      "config_schema": "select.config.schema.json",
+      "answer_key_schema": "select.answer_key.schema.json"
+    },
+    {
+      "name": "print",
+      "schema_version": 1,
+      "grading": ["completion"],
+      "config_schema": "print.config.schema.json",
+      "answer_key_schema": "print.answer_key.schema.json"
+    },
+    {
+      "name": "group",
+      "schema_version": 1,
+      "grading": ["none"],
+      "config_schema": "group.config.schema.json",
+      "answer_key_schema": "group.answer_key.schema.json"
+    }
+  ]
+}

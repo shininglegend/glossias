@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/task.config.schema.json",
+  "title": "task config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["boxes", "checks"],
+  "properties": {
+    "boxes": { "type": "integer", "minimum": 1 },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "label": { "$ref": "richtext.schema.json" },
+          "media_id": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

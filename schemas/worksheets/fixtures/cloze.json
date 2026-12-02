@@ -1,0 +1,35 @@
+{
+  "source": "Workbook 7.1 (p3) dialogue: (Eliyah) \"What did you (mp) not find?\" → (man & woman) \"A lamb we did not ___\". The sheet's verb list gives מָצָא; the mp answer frame is מָצָאנוּ. Speaker tags follow the grey-name pattern (אֵלִיָּה).",
+  "type": "cloze",
+  "grading": "auto",
+  "points": 1,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "speaker", "name": "אֵלִיָּה" },
+            { "type": "text", "text": " What did you (mp) not find?", "lang": "en" }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "speaker", "name": "הָאִישׁ וְהָאִשָּׁה" },
+            { "type": "text", "text": " A lamb we did not ", "lang": "en" },
+            { "type": "blank", "id": "verb", "width": "medium" }
+          ]
+        }
+      ]
+    },
+    "person_cue": "1cp"
+  },
+  "answer_key": {
+    "credit": "all_or_nothing",
+    "blanks": {
+      "verb": { "accepted": ["מָצָאנוּ"] }
+    }
+  }
+}

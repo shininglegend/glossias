@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/choice.config.schema.json",
+  "title": "choice config",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["prompt", "options", "select"],
+  "properties": {
+    "prompt": { "$ref": "richtext.schema.json" },
+    "options": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "anyOf": [
+          { "required": ["content"] },
+          { "required": ["image_media_id"] },
+          { "required": ["audio_media_id"] },
+          { "required": ["video_media_id"] }
+        ],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "content": { "$ref": "richtext.schema.json" },
+          "image_media_id": { "type": "integer", "minimum": 1 },
+          "audio_media_id": { "type": "integer", "minimum": 1 },
+          "video_media_id": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "select": { "enum": ["single", "multi"] },
+    "multi": { "type": "boolean" },
+    "layout": { "enum": ["list", "toggle", "grid"] },
+    "shuffle": { "type": "boolean" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "select": { "const": "multi" } },
+        "required": ["select"]
+      },
+      "then": {
+        "properties": { "multi": { "const": true } },
+        "required": ["multi"]
+      }
+    }
+  ]
+}

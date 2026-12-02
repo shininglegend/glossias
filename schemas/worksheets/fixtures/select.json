@@ -1,0 +1,36 @@
+{
+  "source": "Workbook 19.1 grammar find. The red key is יוֹשְׁבֶיהָ. The key stores that word with its line and token so a later passage edit can re-anchor it. Prompt cites §5.3.1 the way 7.1's smikhut find does.",
+  "type": "select",
+  "grading": "auto",
+  "points": 1,
+  "config": {
+    "prompt": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "Find the form ", "lang": "en" },
+            { "type": "grammar_ref", "section": "5.3.1" },
+            { "type": "text", "text": " in the passage.", "lang": "en" }
+          ]
+        }
+      ]
+    },
+    "unit": "word",
+    "max_selections": 1,
+    "labels": [{ "id": "form", "name": "form" }]
+  },
+  "answer_key": {
+    "credit": "all_or_nothing",
+    "targets": [{ "label": "form", "units": [0] }],
+    "selections": [
+      {
+        "label": "form",
+        "positions": [
+          { "line": 1, "token_start": 0, "token_end": 1, "text": "יוֹשְׁבֶיהָ" }
+        ]
+      }
+    ]
+  }
+}

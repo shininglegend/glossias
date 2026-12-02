@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://glossias.local/schemas/worksheets/choice.answer_key.schema.json",
+  "title": "choice answer key",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["correct"],
+  "properties": {
+    "correct": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "credit": { "enum": ["proportional", "all_or_nothing"] }
+  }
+}

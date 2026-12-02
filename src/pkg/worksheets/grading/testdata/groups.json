@@ -1,0 +1,321 @@
+{
+  "cases": [
+    {
+      "name": "best_k: seven of nine features earns full credit",
+      "scoring": "best_k",
+      "k": 7,
+      "points": 6,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 1
+        }
+      ],
+      "want": {
+        "verdict": "correct",
+        "points": 6,
+        "max_points": 6
+      }
+    },
+    {
+      "name": "best_k: five of the seven needed",
+      "scoring": "best_k",
+      "k": 7,
+      "points": 6,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 1
+        }
+      ],
+      "want": {
+        "verdict": "partial",
+        "points": 4.29,
+        "max_points": 6
+      }
+    },
+    {
+      "name": "best_k: more than k is still full credit",
+      "scoring": "best_k",
+      "k": 7,
+      "points": 6,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        }
+      ],
+      "want": {
+        "verdict": "correct",
+        "points": 6,
+        "max_points": 6
+      }
+    },
+    {
+      "name": "sum: children add up",
+      "scoring": "sum",
+      "k": 0,
+      "points": 0,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "partial",
+          "points": 0.5,
+          "max_points": 1
+        },
+        {
+          "verdict": "incorrect",
+          "points": 0,
+          "max_points": 2
+        }
+      ],
+      "want": {
+        "verdict": "partial",
+        "points": 1.5,
+        "max_points": 4
+      }
+    },
+    {
+      "name": "all_or_nothing: every child right",
+      "scoring": "all_or_nothing",
+      "k": 0,
+      "points": 0,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "correct",
+          "points": 2,
+          "max_points": 2
+        }
+      ],
+      "want": {
+        "verdict": "correct",
+        "points": 3,
+        "max_points": 3
+      }
+    },
+    {
+      "name": "all_or_nothing: one child wrong",
+      "scoring": "all_or_nothing",
+      "k": 0,
+      "points": 0,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "partial",
+          "points": 1,
+          "max_points": 2
+        }
+      ],
+      "want": {
+        "verdict": "incorrect",
+        "points": 0,
+        "max_points": 3
+      }
+    },
+    {
+      "name": "all_or_nothing: instructions don't count",
+      "scoring": "all_or_nothing",
+      "k": 0,
+      "points": 0,
+      "children": [
+        {
+          "verdict": "ungraded",
+          "points": 0,
+          "max_points": 0
+        },
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        }
+      ],
+      "want": {
+        "verdict": "correct",
+        "points": 1,
+        "max_points": 1
+      }
+    },
+    {
+      "name": "pending AI child holds the group",
+      "scoring": "sum",
+      "k": 0,
+      "points": 0,
+      "children": [
+        {
+          "verdict": "correct",
+          "points": 1,
+          "max_points": 1
+        },
+        {
+          "verdict": "needs_ai",
+          "points": 0,
+          "max_points": 1
+        }
+      ],
+      "want": {
+        "verdict": "needs_ai",
+        "points": 0,
+        "max_points": 2
+      }
+    },
+    {
+      "name": "teacher wins over AI when both pending",
+      "scoring": "sum",
+      "k": 0,
+      "points": 0,
+      "children": [
+        {
+          "verdict": "needs_ai",
+          "points": 0,
+          "max_points": 1
+        },
+        {
+          "verdict": "needs_teacher",
+          "points": 0,
+          "max_points": 1
+        }
+      ],
+      "want": {
+        "verdict": "needs_teacher",
+        "points": 0,
+        "max_points": 2
+      }
+    }
+  ]
+}

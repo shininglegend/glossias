@@ -1,0 +1,280 @@
+{
+  "cases": [
+    {
+      "name": "he vowels removed",
+      "lang": "he",
+      "graded": [],
+      "input": "מָצָאתָ",
+      "want": "מצאת"
+    },
+    {
+      "name": "he maqaf becomes a space",
+      "lang": "he",
+      "graded": [],
+      "input": "אֶת־הָאָרוֹן",
+      "want": "את הארון"
+    },
+    {
+      "name": "he cantillation removed",
+      "lang": "he",
+      "graded": [],
+      "input": "בְּרֵאשִׁ\u0596ית",
+      "want": "בראשית"
+    },
+    {
+      "name": "he meteg removed",
+      "lang": "he",
+      "graded": [],
+      "input": "הָ\u05BDאָדָם",
+      "want": "האדם"
+    },
+    {
+      "name": "he chart stress mark (oleh) removed",
+      "lang": "he",
+      "graded": [],
+      "input": "שׁמ\u05ABעת",
+      "want": "שמעת"
+    },
+    {
+      "name": "he sof pasuq and question mark removed",
+      "lang": "he",
+      "graded": [],
+      "input": "מִי שָׁמַע קוֹל נָחָשׁ?׃",
+      "want": "מי שמע קול נחש"
+    },
+    {
+      "name": "he direction marks removed",
+      "lang": "he",
+      "graded": [],
+      "input": "\u200Fמצאת\u200E",
+      "want": "מצאת"
+    },
+    {
+      "name": "he presentation form shin folded",
+      "lang": "he",
+      "graded": [],
+      "input": "\uFB2Aלוֹם",
+      "want": "שלום"
+    },
+    {
+      "name": "he final letters kept",
+      "lang": "he",
+      "graded": [],
+      "input": "שָׁלוֹם",
+      "want": "שלום"
+    },
+    {
+      "name": "he extra spaces collapsed",
+      "lang": "he",
+      "graded": [],
+      "input": "  הָאִישׁ   וְהָאִשָּׁה ",
+      "want": "האיש והאשה"
+    },
+    {
+      "name": "he greek category ignored on hebrew",
+      "lang": "he",
+      "graded": [
+        "accents"
+      ],
+      "input": "מָצָא",
+      "want": "מצא"
+    },
+    {
+      "name": "he vowels graded, dagesh and dots dropped",
+      "lang": "he",
+      "graded": [
+        "vowels"
+      ],
+      "input": "בְּרֵאשִׁ\u0596ית",
+      "want": "בְרֵאשִית"
+    },
+    {
+      "name": "he qamats qatan folds to qamats",
+      "lang": "he",
+      "graded": [
+        "vowels"
+      ],
+      "input": "כ\u05C7ל",
+      "want": "כָל"
+    },
+    {
+      "name": "he holem haser for vav folds to holem",
+      "lang": "he",
+      "graded": [
+        "vowels"
+      ],
+      "input": "מִצְו\u05BAת",
+      "want": "מִצְוֹת"
+    },
+    {
+      "name": "he mark order: vowel then dagesh",
+      "lang": "he",
+      "graded": [
+        "vowels",
+        "dagesh"
+      ],
+      "input": "בָּ",
+      "want": "בָּ"
+    },
+    {
+      "name": "he mark order: dagesh then vowel",
+      "lang": "he",
+      "graded": [
+        "vowels",
+        "dagesh"
+      ],
+      "input": "בָּ",
+      "want": "בָּ"
+    },
+    {
+      "name": "he presentation form keeps its dot when dots are graded",
+      "lang": "he",
+      "graded": [
+        "shin_sin_dots"
+      ],
+      "input": "\uFB2Aלוֹם",
+      "want": "שׁלום"
+    },
+    {
+      "name": "grc nothing graded",
+      "lang": "grc",
+      "graded": [],
+      "input": "ἀρχῇ",
+      "want": "αρχη"
+    },
+    {
+      "name": "grc capitals lowercased",
+      "lang": "grc",
+      "graded": [],
+      "input": "Ἐν ἀρχῇ",
+      "want": "εν αρχη"
+    },
+    {
+      "name": "grc final sigma folded",
+      "lang": "grc",
+      "graded": [],
+      "input": "λόγος",
+      "want": "λογοσ"
+    },
+    {
+      "name": "grc lunate sigma folded",
+      "lang": "grc",
+      "graded": [],
+      "input": "λόγο\u03F2",
+      "want": "λογοσ"
+    },
+    {
+      "name": "grc accents graded",
+      "lang": "grc",
+      "graded": [
+        "accents"
+      ],
+      "input": "λόγος",
+      "want": "λόγοσ"
+    },
+    {
+      "name": "grc tonos and oxia are the same accent",
+      "lang": "grc",
+      "graded": [
+        "accents"
+      ],
+      "input": "ά",
+      "want": "ά"
+    },
+    {
+      "name": "grc breathings graded",
+      "lang": "grc",
+      "graded": [
+        "breathings"
+      ],
+      "input": "ἀρχή",
+      "want": "ἀρχη"
+    },
+    {
+      "name": "grc iota subscript graded",
+      "lang": "grc",
+      "graded": [
+        "iota_subscript"
+      ],
+      "input": "τῷ",
+      "want": "τῳ"
+    },
+    {
+      "name": "grc diaeresis graded",
+      "lang": "grc",
+      "graded": [
+        "diaeresis"
+      ],
+      "input": "Ἠσαΐας",
+      "want": "ησαϊασ"
+    },
+    {
+      "name": "grc macron always removed",
+      "lang": "grc",
+      "graded": [
+        "accents",
+        "breathings",
+        "iota_subscript",
+        "diaeresis"
+      ],
+      "input": "α\u0304",
+      "want": "α"
+    },
+    {
+      "name": "grc greek question mark removed",
+      "lang": "grc",
+      "graded": [],
+      "input": "τίς\u037E",
+      "want": "τισ"
+    },
+    {
+      "name": "grc ano teleia removed",
+      "lang": "grc",
+      "graded": [],
+      "input": "λέγει\u0387",
+      "want": "λεγει"
+    },
+    {
+      "name": "grc elision apostrophes unified",
+      "lang": "grc",
+      "graded": [],
+      "input": "δι' αὐτοῦ",
+      "want": "δι\u2019 αυτου"
+    },
+    {
+      "name": "grc koronis spacing mark as elision",
+      "lang": "grc",
+      "graded": [],
+      "input": "δι\u1FBD",
+      "want": "δι\u2019"
+    },
+    {
+      "name": "en case and punctuation",
+      "lang": "en",
+      "graded": [],
+      "input": "  Shin. ",
+      "want": "shin"
+    },
+    {
+      "name": "en dash becomes space",
+      "lang": "en",
+      "graded": [],
+      "input": "tsade-sofit",
+      "want": "tsade sofit"
+    },
+    {
+      "name": "translit diacritics ignored",
+      "lang": "translit",
+      "graded": [],
+      "input": "Ḥet",
+      "want": "het"
+    },
+    {
+      "name": "notation whitespace removed",
+      "lang": "notation",
+      "graded": [],
+      "input": " 3 + 2 ",
+      "want": "3+2"
+    }
+  ]
+}

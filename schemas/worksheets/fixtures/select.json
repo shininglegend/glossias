@@ -23,14 +23,6 @@
   },
   "answer_key": {
     "credit": "all_or_nothing",
-    "targets": [{ "label": "form", "units": [0] }],
-    "selections": [
-      {
-        "label": "form",
-        "positions": [
-          { "line": 1, "token_start": 0, "token_end": 1, "text": "יוֹשְׁבֶיהָ" }
-        ]
-      }
-    ]
+    "targets": [{ "label": "form", "units": [0], "text": "יוֹשְׁבֶיהָ" }]
   }
 }

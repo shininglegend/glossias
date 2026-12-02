@@ -32,17 +32,22 @@ type Querier interface {
 	BulkCreateStoryLines(ctx context.Context, arg []BulkCreateStoryLinesParams) (int64, error)
 	BulkCreateVocabularyItems(ctx context.Context, arg []BulkCreateVocabularyItemsParams) (int64, error)
 	BulkUpdateCourseUserStatus(ctx context.Context, arg BulkUpdateCourseUserStatusParams) error
+	BumpWorksheetVersion(ctx context.Context, arg BumpWorksheetVersionParams) (int64, error)
 	CanUserAccessCourse(ctx context.Context, arg CanUserAccessCourseParams) (bool, error)
 	// CanUserAccessStory: super admin, orphan (no links), trial-linked, or member/admin of any linked course.
 	// Enrollment status is not filtered here — listing applies the active-only rule separately.
 	// Payment is a separate predicate (see access_entitlements), not folded into this query.
 	CanUserAccessStory(ctx context.Context, arg CanUserAccessStoryParams) (bool, error)
+	ChartHasCells(ctx context.Context, chartID int32) (bool, error)
 	// Vocabulary-related queries
 	CheckAllVocabCompleteForLineForUser(ctx context.Context, arg CheckAllVocabCompleteForLineForUserParams) (bool, error)
+	CheckWorksheetResponse(ctx context.Context, arg CheckWorksheetResponseParams) (WorksheetResponse, error)
+	CheckWorksheetResponses(ctx context.Context, arg CheckWorksheetResponsesParams) ([]WorksheetResponse, error)
 	ClearStoryGrammarPoints(ctx context.Context, storyID int32) error
 	CloseAnonymousTimeEntry(ctx context.Context, arg CloseAnonymousTimeEntryParams) error
 	CloseTimeEntry(ctx context.Context, arg CloseTimeEntryParams) error
 	CopyCourseStoryLinks(ctx context.Context, arg CopyCourseStoryLinksParams) error
+	CountLiveChildren(ctx context.Context, parentID pgtype.Int4) (int64, error)
 	CountProduceGradingPrompts(ctx context.Context) (int64, error)
 	CountStoriesForCourses(ctx context.Context, courseIds []int32) ([]CountStoriesForCoursesRow, error)
 	CountStoryGrammarItems(ctx context.Context, storyID pgtype.Int4) (int64, error)
@@ -151,12 +156,14 @@ type Querier interface {
 	DeleteVocabularyItem(ctx context.Context, id int32) error
 	DeleteVocabularyItems(ctx context.Context, arg DeleteVocabularyItemsParams) error
 	DeleteWorksheet(ctx context.Context, worksheetID int32) error
+	DeleteWorksheetAIVerdictsByItem(ctx context.Context, itemID int32) error
 	DeleteWorksheetChart(ctx context.Context, chartID int32) error
 	DeleteWorksheetMedia(ctx context.Context, mediaID int32) error
 	DeleteWorksheetPassage(ctx context.Context, passageID int32) error
 	DeleteWorksheetSectionDates(ctx context.Context, arg DeleteWorksheetSectionDatesParams) error
 	DeleteWorksheetTemplate(ctx context.Context, templateID int32) error
 	DetachCourseSection(ctx context.Context, arg DetachCourseSectionParams) error
+	EnsureWorksheetScore(ctx context.Context, arg EnsureWorksheetScoreParams) error
 	ExpireEntitlementsByPaymentIntent(ctx context.Context, stripePaymentIntentID pgtype.Text) (int64, error)
 	// FindExistingFootnotes: footnotes match on line and text only.
 	FindExistingFootnotes(ctx context.Context, arg FindExistingFootnotesParams) ([]int32, error)
@@ -367,6 +374,7 @@ type Querier interface {
 	GetWorksheetByCode(ctx context.Context, arg GetWorksheetByCodeParams) (Worksheet, error)
 	GetWorksheetChart(ctx context.Context, chartID int32) (WorksheetChart, error)
 	GetWorksheetChartByKey(ctx context.Context, arg GetWorksheetChartByKeyParams) (WorksheetChart, error)
+	GetWorksheetChartForStudent(ctx context.Context, chartID int32) (GetWorksheetChartForStudentRow, error)
 	GetWorksheetGradingPrompt(ctx context.Context, id int32) (WorksheetGradingPrompt, error)
 	GetWorksheetGradingPromptByText(ctx context.Context, promptText string) (WorksheetGradingPrompt, error)
 	GetWorksheetItem(ctx context.Context, itemID int32) (WorksheetItem, error)
@@ -375,6 +383,7 @@ type Querier interface {
 	GetWorksheetResponse(ctx context.Context, arg GetWorksheetResponseParams) (WorksheetResponse, error)
 	GetWorksheetRevision(ctx context.Context, revisionID int64) (WorksheetRevision, error)
 	GetWorksheetScore(ctx context.Context, arg GetWorksheetScoreParams) (WorksheetScore, error)
+	GetWorksheetScoreForUpdate(ctx context.Context, arg GetWorksheetScoreForUpdateParams) (WorksheetScore, error)
 	GetWorksheetTemplate(ctx context.Context, templateID int32) (WorksheetTemplate, error)
 	GradeProduceSubmission(ctx context.Context, arg GradeProduceSubmissionParams) error
 	// InsertAccessEntitlement: 0 rows means this Stripe session was already granted
@@ -405,6 +414,7 @@ type Querier interface {
 	InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWorksheetGradingPromptParams) (WorksheetGradingPrompt, error)
 	IsUserAdminOfLinkedStory(ctx context.Context, arg IsUserAdminOfLinkedStoryParams) (bool, error)
 	IsUserEnrolledInCourse(ctx context.Context, arg IsUserEnrolledInCourseParams) (bool, error)
+	ItemHasResponses(ctx context.Context, itemID int32) (bool, error)
 	LineExists(ctx context.Context, arg LineExistsParams) (bool, error)
 	// Story-to-course membership (symlink). stories.course_id remains the owner.
 	LinkStoryToCourse(ctx context.Context, arg LinkStoryToCourseParams) error
@@ -433,10 +443,13 @@ type Querier interface {
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	ListWorksheetChartCells(ctx context.Context, arg ListWorksheetChartCellsParams) ([]WorksheetChartCell, error)
 	ListWorksheetChartsByCourse(ctx context.Context, courseID int32) ([]WorksheetChart, error)
+	ListWorksheetChartsForStudent(ctx context.Context, courseID int32) ([]ListWorksheetChartsForStudentRow, error)
 	ListWorksheetEvents(ctx context.Context, arg ListWorksheetEventsParams) ([]WorksheetEvent, error)
 	ListWorksheetGradingLogByItem(ctx context.Context, arg ListWorksheetGradingLogByItemParams) ([]WorksheetGradingLog, error)
 	ListWorksheetGradingPrompts(ctx context.Context) ([]WorksheetGradingPrompt, error)
+	ListWorksheetItemAnswerKeys(ctx context.Context, arg ListWorksheetItemAnswerKeysParams) ([]ListWorksheetItemAnswerKeysRow, error)
 	ListWorksheetItems(ctx context.Context, worksheetID int32) ([]WorksheetItem, error)
+	ListWorksheetItemsForStudent(ctx context.Context, worksheetID int32) ([]ListWorksheetItemsForStudentRow, error)
 	ListWorksheetMediaByCourse(ctx context.Context, courseID int32) ([]WorksheetMedium, error)
 	ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error)
 	ListWorksheetPassagesForWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetPassage, error)
@@ -447,6 +460,8 @@ type Querier interface {
 	ListWorksheetSectionDates(ctx context.Context, worksheetID int32) ([]WorksheetSectionDate, error)
 	ListWorksheetTemplatesByCourse(ctx context.Context, courseID int32) ([]WorksheetTemplate, error)
 	ListWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
+	LockWorksheet(ctx context.Context, worksheetID int32) (int32, error)
+	LockWorksheetChart(ctx context.Context, chartID int32) (int32, error)
 	// MarkProduceGradingFailed stamps graded_at with no score so the student page
 	// can tell "grading failed" from "still waiting".
 	MarkProduceGradingFailed(ctx context.Context, id int32) error
@@ -539,9 +554,12 @@ type Querier interface {
 	UpsertUser(ctx context.Context, arg UpsertUserParams) (UpsertUserRow, error)
 	UpsertWorksheetAIVerdict(ctx context.Context, arg UpsertWorksheetAIVerdictParams) (WorksheetAiVerdict, error)
 	UpsertWorksheetChartCell(ctx context.Context, arg UpsertWorksheetChartCellParams) (WorksheetChartCell, error)
+	UpsertWorksheetChartCells(ctx context.Context, arg UpsertWorksheetChartCellsParams) ([]WorksheetChartCell, error)
 	UpsertWorksheetResponse(ctx context.Context, arg UpsertWorksheetResponseParams) (WorksheetResponse, error)
+	UpsertWorksheetResponses(ctx context.Context, arg UpsertWorksheetResponsesParams) ([]WorksheetResponse, error)
 	UpsertWorksheetScore(ctx context.Context, arg UpsertWorksheetScoreParams) (WorksheetScore, error)
 	UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWorksheetSectionDatesParams) (WorksheetSectionDate, error)
+	WorksheetHasAnswers(ctx context.Context, worksheetID int32) (pgtype.Bool, error)
 }
 
 var _ Querier = (*Queries)(nil)

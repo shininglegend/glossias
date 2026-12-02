@@ -62,11 +62,33 @@
         "input": { "enum": ["text", "dropdown"] },
         "options": {
           "type": "array",
-          "items": { "$ref": "richtext.schema.json" }
+          "minItems": 1,
+          "description": "Dropdown choices. The answer key and the response store option ids, not the option text.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "text"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "text": { "$ref": "richtext.schema.json" }
+            }
+          }
         },
-        "pattern": { "type": "string" },
+        "pattern": {
+          "type": "string",
+          "description": "Full-match pattern. Must compile in both RE2 and JavaScript (no lookaround, backreferences, or named groups)."
+        },
         "language": { "enum": ["target", "en", "translit", "notation", "number"] }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "input": { "const": "dropdown" } },
+            "required": ["input"]
+          },
+          "then": { "required": ["options"] }
+        }
+      ]
     }
   }
 }

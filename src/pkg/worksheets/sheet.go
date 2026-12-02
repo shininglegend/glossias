@@ -3,8 +3,10 @@ package worksheets
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"glossias/src/pkg/generated/db"
+	"glossias/src/pkg/models"
 )
 
 // CreateWorksheet inserts a worksheet at version 1.
@@ -12,11 +14,9 @@ func CreateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 	if err := ready(); err != nil {
 		return Worksheet{}, err
 	}
-	settings, err := normalizeSettings(in.Settings)
-	if err != nil {
-		return Worksheet{}, err
+	if isNullJSON(in.Settings) {
+		in.Settings = []byte(`{}`)
 	}
-	in.Settings = settings
 	if in.Status == "" {
 		in.Status = StatusDraft
 	}
@@ -105,11 +105,9 @@ func UpdateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 	if err := ready(); err != nil {
 		return Worksheet{}, err
 	}
-	settings, err := normalizeSettings(in.Settings)
-	if err != nil {
-		return Worksheet{}, err
+	if isNullJSON(in.Settings) {
+		in.Settings = []byte(`{}`)
 	}
-	in.Settings = settings
 	if err := ValidateWorksheet(in); err != nil {
 		return Worksheet{}, err
 	}
@@ -117,46 +115,88 @@ func UpdateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 	if err != nil {
 		return Worksheet{}, err
 	}
-	row, err := queries.UpdateWorksheet(ctx, db.UpdateWorksheetParams{
-		WorksheetID:    int32(in.ID),
-		Version:        int32(in.Version),
-		Code:           in.Code,
-		Week:           int32(in.Week),
-		Part:           int32(in.Part),
-		Title:          textOrNull(in.Title),
-		LanguageCode:   in.LanguageCode,
-		StoryID:        pgInt(in.StoryID),
-		ExpectedPoints: points,
-		Status:         in.Status,
-		AvailableFrom:  pgTime(in.AvailableFrom),
-		DueAt:          pgTime(in.DueAt),
-		SourceRef:      textOrNull(in.SourceRef),
-		Settings:       string(in.Settings),
+	var saved Worksheet
+	err = models.WithTransaction(ctx, func(txCtx context.Context) error {
+		row, err := queries.UpdateWorksheet(txCtx, db.UpdateWorksheetParams{
+			WorksheetID:    int32(in.ID),
+			Version:        int32(in.Version),
+			Code:           in.Code,
+			Week:           int32(in.Week),
+			Part:           int32(in.Part),
+			Title:          textOrNull(in.Title),
+			LanguageCode:   in.LanguageCode,
+			StoryID:        pgInt(in.StoryID),
+			ExpectedPoints: points,
+			Status:         in.Status,
+			AvailableFrom:  pgTime(in.AvailableFrom),
+			DueAt:          pgTime(in.DueAt),
+			SourceRef:      textOrNull(in.SourceRef),
+			Settings:       string(in.Settings),
+		})
+		if err != nil {
+			if !errors.Is(dbErr(err), ErrNotFound) {
+				return err
+			}
+			if _, getErr := queries.GetWorksheet(txCtx, int32(in.ID)); getErr != nil {
+				return dbErr(getErr)
+			}
+			return ErrConflict
+		}
+		saved, err = toWorksheet(row)
+		return err
 	})
 	if err != nil {
-		if !errors.Is(dbErr(err), ErrNotFound) {
-			return Worksheet{}, err
-		}
-		if _, getErr := queries.GetWorksheet(ctx, int32(in.ID)); getErr != nil {
-			return Worksheet{}, dbErr(getErr)
-		}
-		return Worksheet{}, ErrConflict
+		return Worksheet{}, err
 	}
-	return toWorksheet(row)
+	return saved, nil
 }
 
-// DeleteWorksheet removes a worksheet and the rows that cascade from it.
+// DeleteWorksheet removes a worksheet that has no student answers. A worksheet
+// with responses, a gradebook row, or a grading log returns
+// ErrWorksheetHasAnswers instead of cascading those rows away.
 func DeleteWorksheet(ctx context.Context, id int) error {
 	if err := ready(); err != nil {
 		return err
 	}
-	return queries.DeleteWorksheet(ctx, int32(id))
+	return models.WithTransaction(ctx, func(txCtx context.Context) error {
+		if _, err := queries.LockWorksheet(txCtx, int32(id)); err != nil {
+			if errors.Is(dbErr(err), ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		has, err := queries.WorksheetHasAnswers(txCtx, int32(id))
+		if err != nil {
+			return err
+		}
+		if has.Bool {
+			return ErrWorksheetHasAnswers
+		}
+		return queries.DeleteWorksheet(txCtx, int32(id))
+	})
 }
 
 // UpsertSectionDates sets a section's open and due override for a worksheet.
 func UpsertSectionDates(ctx context.Context, in SectionDates) (SectionDates, error) {
 	if err := ready(); err != nil {
 		return SectionDates{}, err
+	}
+	if in.AvailableFrom != nil && in.DueAt != nil && in.DueAt.Before(*in.AvailableFrom) {
+		return SectionDates{}, fmt.Errorf("%w: due before open", ErrInvalid)
+	}
+	sheet, err := GetWorksheet(ctx, in.WorksheetID)
+	if err != nil {
+		return SectionDates{}, err
+	}
+	parent, err := queries.GetSectionParent(ctx, int32(in.SectionCourseID))
+	if err != nil {
+		if errors.Is(dbErr(err), ErrNotFound) {
+			return SectionDates{}, fmt.Errorf("%w: section", ErrInvalid)
+		}
+		return SectionDates{}, err
+	}
+	if int(parent) != sheet.CourseID {
+		return SectionDates{}, fmt.Errorf("%w: section belongs to another course", ErrInvalid)
 	}
 	row, err := queries.UpsertWorksheetSectionDates(ctx, db.UpsertWorksheetSectionDatesParams{
 		SectionCourseID: int32(in.SectionCourseID),

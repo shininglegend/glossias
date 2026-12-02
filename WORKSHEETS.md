@@ -305,7 +305,7 @@ Config: prompt, options (text, image, audio or video), single or multi, layout, 
 
 ### 7. `match`
 
-Two or three columns paired by clicking. The three-column version covers the sound → name → symbol chain. Config: the columns, whether each is shuffled, and an optional "also write the letter" follow-up, which becomes a `response` in the same group. Answer key: the pairs or chains. Grading: `auto`, per pair.
+Two or three columns paired by clicking. The three-column version covers the sound → name → symbol chain. Config: the columns, whether each is shuffled, and an optional "also write the letter" follow-up, which becomes a `response` in the same group. Answer key: `pairs`, with entry ids unique across columns so a three-column item stores the middle-to-right links there too. Grading: `auto`, per pair.
 
 ### 8. `grid`
 
@@ -323,7 +323,7 @@ Select words or lines in a passage shown on screen. This is the natural form for
 - "Find the words marked by zaqef qaton and etnahta", with the passage showing its cantillation.
 - The 28.1 poetry hunt. Each selection is tagged with a feature label, such as metaphor or refrain, in its own color, replacing the colored pencils. The key gives lines ("between lines 1 & 2", "'to your holy temple' in lines 6 & 11"), so the poem is shown as its 14 numbered bicola.
 
-Config: the passage, the selection unit (word, phrase or line), the labels on offer, and how many selections are allowed. Answer key: the correct words or lines per label, stored by position together with the word itself. If the professor later edits the passage, the editor re-anchors each keyed word by its text and flags any it can't find. Grading: `auto`, with the same set rules as `response` (all-or-nothing, proportional, or "2 of 3"). Where many selections could be right, `teacher` or `ai` grading reads the selected words.
+Config: the passage, the selection unit (word, phrase or line), the labels on offer, and how many selections are allowed. Answer key: `targets`, each with `label` (`labels[].id`, or empty when there are no labels), 0-based `units` of that unit, and `text` so the editor can re-anchor after a passage edit. The grader reads `label` and `units` only. Grading: `auto`, with the same set rules as `response` (`credit` is all-or-nothing or proportional; "2 of 3" is `need`). Where many selections could be right, `teacher` or `ai` grading reads the selected words.
 
 ### 10. `print`
 
@@ -438,15 +438,15 @@ W3 is built: Go in `src/pkg/worksheets/grading`, TypeScript in `frontend/app/lib
 | `cloze` | `language` | `blanks {id: {accepted[]}}`, `credit` | `{"blanks": {id: "…"}}` |
 | `choice` | `multi` | `correct[]` (option ids), `credit` | `{"selected": [id]}` |
 | `match` | none | `pairs {left_id: right_id}`, `credit` | `{"pairs": {left_id: right_id}}` |
-| `grid` | `language`, `cells {id: {language, pattern}}` | `cells {id: {accepted[]}}`, `credit` | `{"cells": {id: "…"}}` |
-| `select` | `max_selections` | `targets [{label, units[]}]`, `need`, `credit` | `{"selections": [{"label": "…", "unit": n}]}` |
-| `task` | `boxes` | none | `{"checked": [true, false]}` |
+| `grid` | `language`, `cells {id: {language, pattern, input}}` | `cells {id: {accepted[]}}`, `credit` | `{"cells": {id: "…"}}` |
+| `select` | `max_selections` | `targets [{label, units[], text}]`, `need`, `credit` | `{"selections": [{"label": "…", "unit": n}]}` |
+| `task` | `boxes` (equal to the number of checks) | none | `{"checked": [true, false]}` |
 | `duration` | none | none | `{"minutes": n, "seconds": n}` |
 | `print` | none | none | `{"done": true}` |
 | `instruction` | none | none | none |
 | `group` | graded with `GradeGroup(scoring, k, points, childResults)` after its children | | |
 
-`credit` is `proportional` (the default) or `all_or_nothing`. `need` of 0 means all targets. A result carries a verdict (`correct`, `partial`, `incorrect`, `needs_ai`, `needs_teacher`, `complete`, `incomplete`, `unanswered`, `ungraded`), points, and per-part results with `final_form_slip`, `mark_slips` and `bad_format`, which the student UI turns into feedback. A cell's input `pattern` is checked against the normalized value and must use syntax that RE2 and JavaScript read the same way.
+`credit` is `proportional` (the default) or `all_or_nothing`. `need` of 0 means all targets. A dropdown grid cell's options have ids; `accepted` and the response cell hold those ids (the grader's compare-by-id path is still to be built). A result carries a verdict (`correct`, `partial`, `incorrect`, `needs_ai`, `needs_teacher`, `complete`, `incomplete`, `unanswered`, `ungraded`), points, and per-part results with `final_form_slip`, `mark_slips` and `bad_format`, which the student UI turns into feedback. A cell's input `pattern` is checked against the normalized value and must use syntax that RE2 and JavaScript read the same way.
 
 ### Points and feedback
 

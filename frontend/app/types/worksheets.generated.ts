@@ -14,98 +14,6 @@ export type WorksheetItemType =
   | "print"
   | "group";
 
-export namespace Richtext {
-  export type Inline =
-    | Text
-    | GrammarRef
-    | VerseRef
-    | Footnote
-    | Media
-    | PersonCue
-    | Legend
-    | Speaker
-    | Link
-    | Placeholder
-    | Blank;
-  export type Cue =
-    | "1cs"
-    | "1cp"
-    | "2ms"
-    | "2fs"
-    | "2mp"
-    | "2fp"
-    | "3ms"
-    | "3fs"
-    | "3mp"
-    | "3fp";
-
-  export interface WorksheetRichText {
-    type: "doc";
-    /**
-     * @minItems 1
-     */
-    content: [Block, ...Block[]];
-  }
-  export interface Block {
-    type: "paragraph";
-    content: Inline[];
-  }
-  export interface Text {
-    type: "text";
-    text: string;
-    lang?: "en" | "target";
-    bold?: boolean;
-    italic?: boolean;
-  }
-  export interface GrammarRef {
-    type: "grammar_ref";
-    section: string;
-  }
-  export interface VerseRef {
-    type: "verse_ref";
-    ref: string;
-  }
-  export interface Footnote {
-    type: "footnote";
-    id: string;
-    text: string;
-  }
-  export interface Media {
-    type: "media";
-    kind: "image" | "audio" | "video";
-    media_id?: number;
-    url?: string;
-    alt?: string;
-    start_seconds?: number;
-    end_seconds?: number;
-  }
-  export interface PersonCue {
-    type: "person_cue";
-    cue: Cue;
-  }
-  export interface Legend {
-    type: "legend";
-    name: string;
-  }
-  export interface Speaker {
-    type: "speaker";
-    name: string;
-  }
-  export interface Link {
-    type: "link";
-    target: "media" | "passage" | "chart";
-    name?: string;
-    id?: number;
-  }
-  export interface Placeholder {
-    type: "placeholder";
-  }
-  export interface Blank {
-    type: "blank";
-    id: string;
-    width?: "short" | "medium" | "long";
-  }
-}
 export namespace ChoiceAnswerKey {
   export interface ChoiceAnswerKey {
     /**
@@ -116,193 +24,38 @@ export namespace ChoiceAnswerKey {
   }
 }
 export namespace ChoiceConfig {
-  export type ChoiceConfig = {
+  export interface ChoiceConfig {
     prompt: WorksheetRichText;
     /**
      * @minItems 2
      */
     options: [
-      (
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-      ) & {
+      {
         id: string;
         content?: WorksheetRichText;
         image_media_id?: number;
         audio_media_id?: number;
         video_media_id?: number;
-      } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          id: string;
-          content?: WorksheetRichText;
-          image_media_id?: number;
-          audio_media_id?: number;
-          video_media_id?: number;
-        } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          id: string;
-          content?: WorksheetRichText;
-          image_media_id?: number;
-          audio_media_id?: number;
-          video_media_id?: number;
-        },
-      (
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-      ) & {
+      },
+      {
         id: string;
         content?: WorksheetRichText;
         image_media_id?: number;
         audio_media_id?: number;
         video_media_id?: number;
-      } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          id: string;
-          content?: WorksheetRichText;
-          image_media_id?: number;
-          audio_media_id?: number;
-          video_media_id?: number;
-        } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          id: string;
-          content?: WorksheetRichText;
-          image_media_id?: number;
-          audio_media_id?: number;
-          video_media_id?: number;
-        },
-      ...((
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-      ) & {
+      },
+      ...{
         id: string;
         content?: WorksheetRichText;
         image_media_id?: number;
         audio_media_id?: number;
         video_media_id?: number;
-      } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          id: string;
-          content?: WorksheetRichText;
-          image_media_id?: number;
-          audio_media_id?: number;
-          video_media_id?: number;
-        } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          id: string;
-          content?: WorksheetRichText;
-          image_media_id?: number;
-          audio_media_id?: number;
-          video_media_id?: number;
-        })[],
+      }[],
     ];
-    select: "single" | "multi";
-    multi?: boolean;
+    multi: boolean;
     layout?: "list" | "toggle" | "grid";
     shuffle?: boolean;
-  };
-
+  }
   export interface WorksheetRichText {
     type: "doc";
     /**
@@ -624,9 +377,33 @@ export namespace GridAnswerKey {
   }
 }
 export namespace GridConfig {
-  export type GridConfig = {
-    [k: string]: unknown;
-  } & {
+  export type Cell = {
+    state?: "given" | "blank" | "disabled";
+    text?: WorksheetRichText;
+    input?: "text" | "dropdown";
+    /**
+     * Dropdown choices. The answer key and the response store option ids, not the option text.
+     *
+     * @minItems 1
+     */
+    options?: [
+      {
+        id: string;
+        text: WorksheetRichText;
+      },
+      ...{
+        id: string;
+        text: WorksheetRichText;
+      }[],
+    ];
+    /**
+     * Full-match pattern. Must compile in both RE2 and JavaScript (no lookaround, backreferences, or named groups).
+     */
+    pattern?: string;
+    language?: "target" | "en" | "translit" | "notation" | "number";
+  };
+
+  export interface GridConfig {
     prompt?: WorksheetRichText;
     language?: "target" | "en" | "translit" | "notation" | "number";
     /**
@@ -642,8 +419,6 @@ export namespace GridConfig {
     };
     reference_panel?: WorksheetRichText;
     chart_ref?: {
-      [k: string]: unknown;
-    } & {
       chart_key?: string;
       chart_id?: number;
       /**
@@ -652,8 +427,7 @@ export namespace GridConfig {
       rows: [string, ...string[]];
       audio_media_id?: number;
     };
-  };
-
+  }
   export interface WorksheetRichText {
     type: "doc";
     /**
@@ -746,14 +520,6 @@ export namespace GridConfig {
     id: string;
     label: WorksheetRichText;
   }
-  export interface Cell {
-    state?: "given" | "blank" | "disabled";
-    text?: WorksheetRichText;
-    input?: "text" | "dropdown";
-    options?: WorksheetRichText[];
-    pattern?: string;
-    language?: "target" | "en" | "translit" | "notation" | "number";
-  }
 }
 export namespace GroupAnswerKey {
   export type GroupAnswerKey = null;
@@ -771,7 +537,7 @@ export namespace GroupConfig {
       image_media_id?: number;
     }[];
     layout?: "stack" | "sticky" | "columns";
-    scoring: "sum" | "best_k" | "all_or_nothing";
+    scoring?: "sum" | "best_k" | "all_or_nothing";
     best_k?: number;
     person_cue?:
       | "1cs"
@@ -975,17 +741,13 @@ export namespace InstructionConfig {
 }
 export namespace MatchAnswerKey {
   export interface MatchAnswerKey {
+    /**
+     * Left entry id to right entry id. Entry ids are unique across columns, so a three-column item stores the middle-to-right links here too.
+     */
     pairs: {
       [k: string]: string;
     };
     credit?: "proportional" | "all_or_nothing";
-    /**
-     * @minItems 1
-     */
-    chains?: [
-      [string, string] | [string, string, string],
-      ...([string, string] | [string, string, string])[],
-    ];
   }
 }
 export namespace MatchConfig {
@@ -1186,48 +948,14 @@ export namespace PrintConfig {
      * @minItems 1
      */
     pages: [
-      (
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-      ) & {
+      {
         media_id?: number;
         url?: string;
-      } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          media_id?: number;
-          url?: string;
-        },
-      ...((
-        | {
-            [k: string]: unknown;
-          }
-        | {
-            [k: string]: unknown;
-          }
-      ) & {
+      },
+      ...{
         media_id?: number;
         url?: string;
-      } & (
-          | {
-              [k: string]: unknown;
-            }
-          | {
-              [k: string]: unknown;
-            }
-        ) & {
-          media_id?: number;
-          url?: string;
-        })[],
+      }[],
     ];
   }
   export interface WorksheetRichText {
@@ -1320,7 +1048,7 @@ export namespace PrintConfig {
   }
 }
 export namespace ResponseAnswerKey {
-  export type ResponseAnswerKey = {
+  export interface ResponseAnswerKey {
     /**
      * @minItems 1
      */
@@ -1334,9 +1062,8 @@ export namespace ResponseAnswerKey {
     rubric?: string;
     targets?: [string, ...string[]][];
     need?: number;
-    credit?: "all_or_nothing" | "proportional" | "at_least";
-    match_count?: number;
-  };
+    credit?: "all_or_nothing" | "proportional";
+  }
 }
 export namespace ResponseConfig {
   export type ResponseConfig = {
@@ -1457,12 +1184,108 @@ export namespace ResponseConfig {
     width?: "short" | "medium" | "long";
   }
 }
-export namespace SelectAnswerKey {
-  export type SelectAnswerKey = {
-    credit?: "all_or_nothing" | "proportional" | "at_least";
-    need?: number;
-    match_count?: number;
+export namespace Richtext {
+  export type Inline =
+    | Text
+    | GrammarRef
+    | VerseRef
+    | Footnote
+    | Media
+    | PersonCue
+    | Legend
+    | Speaker
+    | Link
+    | Placeholder
+    | Blank;
+  export type Cue =
+    | "1cs"
+    | "1cp"
+    | "2ms"
+    | "2fs"
+    | "2mp"
+    | "2fp"
+    | "3ms"
+    | "3fs"
+    | "3mp"
+    | "3fp";
+
+  export interface WorksheetRichText {
+    type: "doc";
     /**
+     * @minItems 1
+     */
+    content: [Block, ...Block[]];
+  }
+  export interface Block {
+    type: "paragraph";
+    content: Inline[];
+  }
+  export interface Text {
+    type: "text";
+    text: string;
+    lang?: "en" | "target";
+    bold?: boolean;
+    italic?: boolean;
+  }
+  export interface GrammarRef {
+    type: "grammar_ref";
+    section: string;
+  }
+  export interface VerseRef {
+    type: "verse_ref";
+    ref: string;
+  }
+  export interface Footnote {
+    type: "footnote";
+    id: string;
+    text: string;
+  }
+  export interface Media {
+    type: "media";
+    kind: "image" | "audio" | "video";
+    media_id?: number;
+    url?: string;
+    alt?: string;
+    start_seconds?: number;
+    end_seconds?: number;
+  }
+  export interface PersonCue {
+    type: "person_cue";
+    cue: Cue;
+  }
+  export interface Legend {
+    type: "legend";
+    name: string;
+  }
+  export interface Speaker {
+    type: "speaker";
+    name: string;
+  }
+  export interface Link {
+    type: "link";
+    target: "media" | "passage" | "chart";
+    name?: string;
+    id?: number;
+  }
+  export interface Placeholder {
+    type: "placeholder";
+  }
+  export interface Blank {
+    type: "blank";
+    id: string;
+    width?: "short" | "medium" | "long";
+  }
+}
+export namespace SelectAnswerKey {
+  export interface SelectAnswerKey {
+    credit?: "all_or_nothing" | "proportional";
+    /**
+     * How many targets must be found. 0 means all of them. This is how a "2 of 3" item is written.
+     */
+    need?: number;
+    /**
+     * One entry per thing to find. label is config.labels[].id, or empty when the item has no labels. units are 0-based indexes of config.unit (word, phrase, or line). text is that unit's text so the editor can re-anchor after a passage edit; the grader does not read it.
+     *
      * @minItems 1
      */
     targets: [
@@ -1472,6 +1295,7 @@ export namespace SelectAnswerKey {
          * @minItems 1
          */
         units: [number, ...number[]];
+        text: string;
       },
       ...{
         label?: string;
@@ -1479,54 +1303,10 @@ export namespace SelectAnswerKey {
          * @minItems 1
          */
         units: [number, ...number[]];
+        text: string;
       }[],
     ];
-    /**
-     * @minItems 1
-     */
-    selections?: [
-      {
-        label?: string;
-        /**
-         * @minItems 1
-         */
-        positions: [
-          {
-            line: number;
-            token_start?: number;
-            token_end?: number;
-            text: string;
-          },
-          ...{
-            line: number;
-            token_start?: number;
-            token_end?: number;
-            text: string;
-          }[],
-        ];
-      },
-      ...{
-        label?: string;
-        /**
-         * @minItems 1
-         */
-        positions: [
-          {
-            line: number;
-            token_start?: number;
-            token_end?: number;
-            text: string;
-          },
-          ...{
-            line: number;
-            token_start?: number;
-            token_end?: number;
-            text: string;
-          }[],
-        ];
-      }[],
-    ];
-  };
+  }
 }
 export namespace SelectConfig {
   export interface SelectConfig {
@@ -1633,6 +1413,9 @@ export namespace TaskAnswerKey {
 }
 export namespace TaskConfig {
   export interface TaskConfig {
+    /**
+     * Must equal the number of checks. The grader awards the point only when this many boxes are ticked.
+     */
     boxes: number;
     /**
      * @minItems 1

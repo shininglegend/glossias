@@ -2,9 +2,11 @@ package worksheets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"glossias/src/pkg/generated/db"
+	"glossias/src/pkg/models"
 )
 
 // CreateTemplate inserts a worksheet or item template.
@@ -236,12 +238,66 @@ func UpdateChart(ctx context.Context, in Chart) (Chart, error) {
 	return toChart(row), nil
 }
 
-// DeleteChart removes a chart and the student cells that cascade from it.
+// DeleteChart removes a chart that has no student cells. A chart that already
+// has cells returns ErrChartHasCells instead of cascading them away.
 func DeleteChart(ctx context.Context, id int) error {
 	if err := ready(); err != nil {
 		return err
 	}
-	return queries.DeleteWorksheetChart(ctx, int32(id))
+	return models.WithTransaction(ctx, func(txCtx context.Context) error {
+		if _, err := queries.LockWorksheetChart(txCtx, int32(id)); err != nil {
+			if errors.Is(dbErr(err), ErrNotFound) {
+				return nil
+			}
+			return err
+		}
+		has, err := queries.ChartHasCells(txCtx, int32(id))
+		if err != nil {
+			return err
+		}
+		if has {
+			return ErrChartHasCells
+		}
+		return queries.DeleteWorksheetChart(txCtx, int32(id))
+	})
+}
+
+// GetChartForStudent returns a chart without its answer key.
+func GetChartForStudent(ctx context.Context, id int) (StudentChart, error) {
+	if err := ready(); err != nil {
+		return StudentChart{}, err
+	}
+	row, err := queries.GetWorksheetChartForStudent(ctx, int32(id))
+	if err != nil {
+		return StudentChart{}, dbErr(err)
+	}
+	return StudentChart{
+		ID:         int(row.ChartID),
+		CourseID:   int(row.CourseID),
+		Key:        row.ChartKey,
+		Definition: rawMessage(row.Definition),
+	}, nil
+}
+
+// ListChartsForStudent returns a course's charts without answer keys.
+func ListChartsForStudent(ctx context.Context, courseID int) ([]StudentChart, error) {
+	if err := ready(); err != nil {
+		return nil, err
+	}
+	rows, err := queries.ListWorksheetChartsForStudent(ctx, int32(courseID))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]StudentChart, len(rows))
+	for i, row := range rows {
+		out[i] = StudentChart{
+			ID:         int(row.ChartID),
+			CourseID:   int(row.CourseID),
+			Key:        row.ChartKey,
+			Definition: rawMessage(row.Definition),
+		}
+	}
+	return out, nil
 }
 
 func validateChart(in Chart) error {

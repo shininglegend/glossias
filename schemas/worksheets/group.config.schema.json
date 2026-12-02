@@ -4,7 +4,6 @@
   "title": "group config",
   "type": "object",
   "additionalProperties": false,
-  "required": ["scoring"],
   "properties": {
     "stimulus": { "$ref": "richtext.schema.json" },
     "image_media_id": { "type": "integer", "minimum": 1 },

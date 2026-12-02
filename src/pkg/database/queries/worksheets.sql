@@ -34,10 +34,12 @@ SELECT * FROM worksheet_passages WHERE passage_id = $1;
 SELECT * FROM worksheet_passages WHERE course_id = $1 ORDER BY name, passage_id;
 
 -- name: ListWorksheetPassagesForWorksheet :many
-SELECT DISTINCT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code
+SELECT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code
 FROM worksheet_passages p
-JOIN worksheet_items i ON i.passage_id = p.passage_id
-WHERE i.worksheet_id = $1 AND i.deleted_at IS NULL
+WHERE p.passage_id IN (
+    SELECT i.passage_id FROM worksheet_items i
+    WHERE i.worksheet_id = $1 AND i.deleted_at IS NULL AND i.passage_id IS NOT NULL
+)
 ORDER BY p.passage_id;
 
 -- name: UpdateWorksheetPassage :one
@@ -94,6 +96,21 @@ RETURNING *;
 -- name: DeleteWorksheet :exec
 DELETE FROM worksheets WHERE worksheet_id = $1;
 
+-- name: LockWorksheet :one
+SELECT worksheet_id FROM worksheets WHERE worksheet_id = $1 FOR UPDATE;
+
+-- name: WorksheetHasAnswers :one
+SELECT (
+    EXISTS (SELECT 1 FROM worksheet_responses AS r WHERE r.worksheet_id = @worksheet_id)
+    OR EXISTS (SELECT 1 FROM worksheet_scores AS s WHERE s.worksheet_id = @worksheet_id)
+    OR EXISTS (SELECT 1 FROM worksheet_grading_log AS g WHERE g.worksheet_id = @worksheet_id)
+) AS has_answers;
+
+-- name: BumpWorksheetVersion :execrows
+UPDATE worksheets
+SET version = version + 1, updated_at = now()
+WHERE worksheet_id = $1 AND version = $2;
+
 -- name: UpsertWorksheetSectionDates :one
 INSERT INTO worksheet_section_dates (section_course_id, worksheet_id, available_from, due_at)
 VALUES ($1, $2, $3, $4)
@@ -129,6 +146,29 @@ SELECT * FROM worksheet_items
 WHERE worksheet_id = $1 AND deleted_at IS NULL
 ORDER BY parent_id NULLS FIRST, position, item_id;
 
+-- name: ListWorksheetItemsForStudent :many
+SELECT item_id, worksheet_id, parent_id, position, type, schema_version,
+       config, points, grading, graded_marks, passage_id
+FROM worksheet_items
+WHERE worksheet_id = $1 AND deleted_at IS NULL
+ORDER BY parent_id NULLS FIRST, position, item_id;
+
+-- name: ListWorksheetItemAnswerKeys :many
+SELECT item_id, answer_key
+FROM worksheet_items
+WHERE worksheet_id = sqlc.arg(worksheet_id)
+  AND item_id = ANY(sqlc.arg(item_ids)::int[])
+  AND deleted_at IS NULL;
+
+-- name: CountLiveChildren :one
+SELECT COUNT(*) FROM worksheet_items
+WHERE parent_id = $1 AND deleted_at IS NULL;
+
+-- name: ItemHasResponses :one
+SELECT EXISTS (
+    SELECT 1 FROM worksheet_responses WHERE item_id = $1
+) AS has_responses;
+
 -- name: MaxWorksheetItemPosition :one
 SELECT COALESCE(MAX(position), 0)::int AS max_position
 FROM worksheet_items
@@ -154,7 +194,7 @@ RETURNING *;
 
 -- name: SoftDeleteWorksheetItem :execrows
 UPDATE worksheet_items SET deleted_at = now()
-WHERE item_id = $1 AND deleted_at IS NULL;
+WHERE (item_id = $1 OR parent_id = $1) AND deleted_at IS NULL;
 
 -- name: CreateWorksheetTemplate :one
 INSERT INTO worksheet_templates (course_id, kind, name, body)
@@ -221,34 +261,110 @@ RETURNING *;
 -- name: DeleteWorksheetChart :exec
 DELETE FROM worksheet_charts WHERE chart_id = $1;
 
+-- name: LockWorksheetChart :one
+SELECT chart_id FROM worksheet_charts WHERE chart_id = $1 FOR UPDATE;
+
+-- name: ChartHasCells :one
+SELECT EXISTS (
+    SELECT 1 FROM worksheet_chart_cells WHERE chart_id = $1
+) AS has_cells;
+
+-- name: GetWorksheetChartForStudent :one
+SELECT chart_id, course_id, chart_key, definition
+FROM worksheet_charts WHERE chart_id = $1;
+
+-- name: ListWorksheetChartsForStudent :many
+SELECT chart_id, course_id, chart_key, definition
+FROM worksheet_charts WHERE course_id = $1
+ORDER BY chart_key, chart_id;
+
 -- name: UpsertWorksheetResponse :one
 INSERT INTO worksheet_responses (
-    user_id, item_id, part_key, worksheet_id, value, state, verdict_source,
-    ai_confidence, feedback, points_awarded, checks_used, graded_at
+    user_id, item_id, part_key, worksheet_id, value, state, checks_used
 ) VALUES (
-    $1, $2, $3, $4, CAST(sqlc.arg(value)::text AS jsonb), $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, CAST(sqlc.arg(value)::text AS jsonb), 'saved', 0
 )
 ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
-    worksheet_id = EXCLUDED.worksheet_id,
     value = EXCLUDED.value,
-    state = EXCLUDED.state,
-    verdict_source = EXCLUDED.verdict_source,
-    ai_confidence = EXCLUDED.ai_confidence,
-    feedback = EXCLUDED.feedback,
-    points_awarded = EXCLUDED.points_awarded,
-    checks_used = EXCLUDED.checks_used,
-    updated_at = now(),
-    graded_at = EXCLUDED.graded_at
+    updated_at = now()
+WHERE worksheet_responses.state = 'saved'
 RETURNING *;
+
+-- name: CheckWorksheetResponse :one
+UPDATE worksheet_responses SET
+    state = sqlc.arg(state),
+    verdict_source = sqlc.narg(verdict_source),
+    ai_confidence = sqlc.narg(ai_confidence),
+    feedback = sqlc.narg(feedback),
+    points_awarded = sqlc.narg(points_awarded),
+    checks_used = checks_used + 1,
+    graded_at = COALESCE(sqlc.narg(graded_at), now()),
+    updated_at = now()
+WHERE user_id = sqlc.arg(user_id)
+  AND item_id = sqlc.arg(item_id)
+  AND part_key = sqlc.arg(part_key)
+  AND checks_used < sqlc.arg(max_checks)
+RETURNING *;
+
+-- name: UpsertWorksheetResponses :many
+INSERT INTO worksheet_responses (
+    user_id, item_id, part_key, worksheet_id, value, state, checks_used
+)
+SELECT @user_id, p.item_id, p.part_key, @worksheet_id, CAST(p.value AS jsonb), 'saved', 0
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@part_keys::text[]) AS part_key,
+           unnest(@values::text[]) AS value
+) AS p
+WHERE EXISTS (
+    SELECT 1 FROM worksheet_items i
+    WHERE i.item_id = p.item_id AND i.worksheet_id = @worksheet_id AND i.deleted_at IS NULL
+)
+ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    updated_at = now()
+WHERE worksheet_responses.state = 'saved'
+RETURNING *;
+
+-- name: CheckWorksheetResponses :many
+UPDATE worksheet_responses AS r SET
+    state = p.state,
+    verdict_source = NULLIF(p.verdict_source, ''),
+    ai_confidence = NULLIF(p.ai_confidence, '')::real,
+    feedback = NULLIF(p.feedback, ''),
+    points_awarded = NULLIF(p.points_awarded, '')::numeric,
+    checks_used = r.checks_used + 1,
+    graded_at = now(),
+    updated_at = now()
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@part_keys::text[]) AS part_key,
+           unnest(@states::text[]) AS state,
+           unnest(@verdict_sources::text[]) AS verdict_source,
+           unnest(@ai_confidences::text[]) AS ai_confidence,
+           unnest(@feedbacks::text[]) AS feedback,
+           unnest(@points::text[]) AS points_awarded
+) AS p
+WHERE r.user_id = @user_id
+  AND r.worksheet_id = @worksheet_id
+  AND r.item_id = p.item_id
+  AND r.part_key = p.part_key
+  AND r.checks_used < @max_checks
+  AND EXISTS (
+      SELECT 1 FROM worksheet_items i
+      WHERE i.item_id = r.item_id AND i.deleted_at IS NULL
+  )
+RETURNING r.*;
 
 -- name: GetWorksheetResponse :one
 SELECT * FROM worksheet_responses
 WHERE user_id = $1 AND item_id = $2 AND part_key = $3;
 
 -- name: ListWorksheetResponsesForUser :many
-SELECT * FROM worksheet_responses
-WHERE worksheet_id = $1 AND user_id = $2
-ORDER BY item_id, part_key;
+SELECT r.* FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id
+WHERE r.worksheet_id = $1 AND r.user_id = $2 AND i.deleted_at IS NULL
+ORDER BY r.item_id, r.part_key;
 
 -- name: ListPendingTeacherResponsesByItem :many
 SELECT * FROM worksheet_responses
@@ -274,6 +390,22 @@ SELECT * FROM worksheet_chart_cells
 WHERE user_id = $1 AND chart_id = $2
 ORDER BY row_key, col_key;
 
+-- name: UpsertWorksheetChartCells :many
+INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
+SELECT @user_id, @chart_id, p.row_key, p.col_key, p.value,
+       CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
+FROM (
+    SELECT unnest(@row_keys::text[]) AS row_key,
+           unnest(@col_keys::text[]) AS col_key,
+           unnest(@values::text[]) AS value,
+           unnest(@corrects::text[]) AS correct
+) AS p
+ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    correct = EXCLUDED.correct,
+    updated_at = now()
+RETURNING *;
+
 -- name: CreateWorksheetEvent :one
 INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
 VALUES ($1, $2, $3, $4, $5, CAST(sqlc.narg(value)::text AS jsonb), $6)
@@ -282,7 +414,7 @@ RETURNING *;
 -- name: ListWorksheetEvents :many
 SELECT * FROM worksheet_events
 WHERE worksheet_id = $1
-ORDER BY created_at, id
+ORDER BY created_at DESC, id DESC
 LIMIT $2;
 
 -- name: UpsertWorksheetScore :one
@@ -300,6 +432,16 @@ RETURNING *;
 
 -- name: GetWorksheetScore :one
 SELECT * FROM worksheet_scores WHERE user_id = $1 AND worksheet_id = $2;
+
+-- name: EnsureWorksheetScore :exec
+INSERT INTO worksheet_scores (user_id, worksheet_id, status, points, max_points, pending_count)
+VALUES ($1, $2, 'in_progress', 0, 0, 0)
+ON CONFLICT (user_id, worksheet_id) DO NOTHING;
+
+-- name: GetWorksheetScoreForUpdate :one
+SELECT * FROM worksheet_scores
+WHERE user_id = $1 AND worksheet_id = $2
+FOR UPDATE;
 
 -- name: ListWorksheetScoresByWorksheet :many
 SELECT * FROM worksheet_scores WHERE worksheet_id = $1 ORDER BY user_id;
@@ -326,6 +468,9 @@ ON CONFLICT (item_id, part_key, normalized_answer) DO UPDATE SET
     feedback = EXCLUDED.feedback,
     prompt_version = EXCLUDED.prompt_version
 RETURNING *;
+
+-- name: DeleteWorksheetAIVerdictsByItem :exec
+DELETE FROM worksheet_ai_verdicts WHERE item_id = $1;
 
 -- name: GetActiveWorksheetGradingPrompt :one
 SELECT p.id, p.prompt_text, p.note, p.created_by, p.created_at

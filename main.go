@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"glossias/schemas/worksheets"
 	"glossias/src/alerting"
 	"glossias/src/auth"
 	"glossias/src/logging"
@@ -71,6 +72,7 @@ func main() {
 	// Set the DB for the models package
 	models.SetDB(db.RawConn())
 	worksheets.SetDB(db.RawConn())
+	registry.MustLoad()
 	// Set the storage client for the models package
 	storageUrl := os.Getenv("STORAGE_URL")
 	storageKey := os.Getenv("STORAGE_API_KEY")

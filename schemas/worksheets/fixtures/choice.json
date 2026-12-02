@@ -15,7 +15,6 @@
         }
       ]
     },
-    "select": "single",
     "multi": false,
     "layout": "toggle",
     "shuffle": false,

@@ -1,6 +1,10 @@
 package worksheets
 
-import "glossias/src/pkg/generated/db"
+import (
+	"slices"
+
+	"glossias/src/pkg/generated/db"
+)
 
 func toMedia(row db.WorksheetMedium) Media {
 	return Media{
@@ -68,10 +72,30 @@ func toItem(row db.WorksheetItem) (Item, error) {
 		AnswerKey:     rawMessage(row.AnswerKey),
 		Points:        points,
 		Grading:       row.Grading,
-		GradedMarks:   copyStrings(row.GradedMarks),
+		GradedMarks:   slices.Clone(row.GradedMarks),
 		PassageID:     intPtr(row.PassageID),
-		ReviewFlags:   nonNilStrings(copyStrings(row.ReviewFlags)),
+		ReviewFlags:   nonNilStrings(slices.Clone(row.ReviewFlags)),
 		DeletedAt:     timePtr(row.DeletedAt),
+	}, nil
+}
+
+func toStudentItem(row db.ListWorksheetItemsForStudentRow) (StudentItem, error) {
+	points, err := floatOf(row.Points)
+	if err != nil {
+		return StudentItem{}, err
+	}
+	return StudentItem{
+		ID:            int(row.ItemID),
+		WorksheetID:   int(row.WorksheetID),
+		ParentID:      intPtr(row.ParentID),
+		Position:      int(row.Position),
+		Type:          row.Type,
+		SchemaVersion: int(row.SchemaVersion),
+		Config:        rawMessage(row.Config),
+		Points:        points,
+		Grading:       row.Grading,
+		GradedMarks:   slices.Clone(row.GradedMarks),
+		PassageID:     intPtr(row.PassageID),
 	}, nil
 }
 

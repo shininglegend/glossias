@@ -35,16 +35,6 @@
       }
     },
     "need": { "type": "integer", "minimum": 0 },
-    "credit": { "enum": ["all_or_nothing", "proportional", "at_least"] },
-    "match_count": { "type": "integer", "minimum": 1 }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": { "credit": { "const": "at_least" } },
-        "required": ["credit"]
-      },
-      "then": { "required": ["match_count"] }
-    }
-  ]
+    "credit": { "enum": ["all_or_nothing", "proportional"] }
+  }
 }

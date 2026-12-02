@@ -11,6 +11,201 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const bumpWorksheetVersion = `-- name: BumpWorksheetVersion :execrows
+UPDATE worksheets
+SET version = version + 1, updated_at = now()
+WHERE worksheet_id = $1 AND version = $2
+`
+
+type BumpWorksheetVersionParams struct {
+	WorksheetID int32 `json:"worksheet_id"`
+	Version     int32 `json:"version"`
+}
+
+func (q *Queries) BumpWorksheetVersion(ctx context.Context, arg BumpWorksheetVersionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, bumpWorksheetVersion, arg.WorksheetID, arg.Version)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const chartHasCells = `-- name: ChartHasCells :one
+SELECT EXISTS (
+    SELECT 1 FROM worksheet_chart_cells WHERE chart_id = $1
+) AS has_cells
+`
+
+func (q *Queries) ChartHasCells(ctx context.Context, chartID int32) (bool, error) {
+	row := q.db.QueryRow(ctx, chartHasCells, chartID)
+	var has_cells bool
+	err := row.Scan(&has_cells)
+	return has_cells, err
+}
+
+const checkWorksheetResponse = `-- name: CheckWorksheetResponse :one
+UPDATE worksheet_responses SET
+    state = $1,
+    verdict_source = $2,
+    ai_confidence = $3,
+    feedback = $4,
+    points_awarded = $5,
+    checks_used = checks_used + 1,
+    graded_at = COALESCE($6, now()),
+    updated_at = now()
+WHERE user_id = $7
+  AND item_id = $8
+  AND part_key = $9
+  AND checks_used < $10
+RETURNING user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at
+`
+
+type CheckWorksheetResponseParams struct {
+	State         string             `json:"state"`
+	VerdictSource pgtype.Text        `json:"verdict_source"`
+	AiConfidence  pgtype.Float4      `json:"ai_confidence"`
+	Feedback      pgtype.Text        `json:"feedback"`
+	PointsAwarded pgtype.Numeric     `json:"points_awarded"`
+	GradedAt      pgtype.Timestamptz `json:"graded_at"`
+	UserID        string             `json:"user_id"`
+	ItemID        int32              `json:"item_id"`
+	PartKey       string             `json:"part_key"`
+	MaxChecks     int32              `json:"max_checks"`
+}
+
+func (q *Queries) CheckWorksheetResponse(ctx context.Context, arg CheckWorksheetResponseParams) (WorksheetResponse, error) {
+	row := q.db.QueryRow(ctx, checkWorksheetResponse,
+		arg.State,
+		arg.VerdictSource,
+		arg.AiConfidence,
+		arg.Feedback,
+		arg.PointsAwarded,
+		arg.GradedAt,
+		arg.UserID,
+		arg.ItemID,
+		arg.PartKey,
+		arg.MaxChecks,
+	)
+	var i WorksheetResponse
+	err := row.Scan(
+		&i.UserID,
+		&i.ItemID,
+		&i.PartKey,
+		&i.WorksheetID,
+		&i.Value,
+		&i.State,
+		&i.VerdictSource,
+		&i.AiConfidence,
+		&i.Feedback,
+		&i.PointsAwarded,
+		&i.ChecksUsed,
+		&i.UpdatedAt,
+		&i.GradedAt,
+	)
+	return i, err
+}
+
+const checkWorksheetResponses = `-- name: CheckWorksheetResponses :many
+UPDATE worksheet_responses AS r SET
+    state = p.state,
+    verdict_source = NULLIF(p.verdict_source, ''),
+    ai_confidence = NULLIF(p.ai_confidence, '')::real,
+    feedback = NULLIF(p.feedback, ''),
+    points_awarded = NULLIF(p.points_awarded, '')::numeric,
+    checks_used = r.checks_used + 1,
+    graded_at = now(),
+    updated_at = now()
+FROM (
+    SELECT unnest($4::int[]) AS item_id,
+           unnest($5::text[]) AS part_key,
+           unnest($6::text[]) AS state,
+           unnest($7::text[]) AS verdict_source,
+           unnest($8::text[]) AS ai_confidence,
+           unnest($9::text[]) AS feedback,
+           unnest($10::text[]) AS points_awarded
+) AS p
+WHERE r.user_id = $1
+  AND r.worksheet_id = $2
+  AND r.item_id = p.item_id
+  AND r.part_key = p.part_key
+  AND r.checks_used < $3
+  AND EXISTS (
+      SELECT 1 FROM worksheet_items i
+      WHERE i.item_id = r.item_id AND i.deleted_at IS NULL
+  )
+RETURNING r.user_id, r.item_id, r.part_key, r.worksheet_id, r.value, r.state, r.verdict_source, r.ai_confidence, r.feedback, r.points_awarded, r.checks_used, r.updated_at, r.graded_at
+`
+
+type CheckWorksheetResponsesParams struct {
+	UserID         string   `json:"user_id"`
+	WorksheetID    int32    `json:"worksheet_id"`
+	MaxChecks      int32    `json:"max_checks"`
+	ItemIds        []int32  `json:"item_ids"`
+	PartKeys       []string `json:"part_keys"`
+	States         []string `json:"states"`
+	VerdictSources []string `json:"verdict_sources"`
+	AiConfidences  []string `json:"ai_confidences"`
+	Feedbacks      []string `json:"feedbacks"`
+	Points         []string `json:"points"`
+}
+
+func (q *Queries) CheckWorksheetResponses(ctx context.Context, arg CheckWorksheetResponsesParams) ([]WorksheetResponse, error) {
+	rows, err := q.db.Query(ctx, checkWorksheetResponses,
+		arg.UserID,
+		arg.WorksheetID,
+		arg.MaxChecks,
+		arg.ItemIds,
+		arg.PartKeys,
+		arg.States,
+		arg.VerdictSources,
+		arg.AiConfidences,
+		arg.Feedbacks,
+		arg.Points,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetResponse{}
+	for rows.Next() {
+		var i WorksheetResponse
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ItemID,
+			&i.PartKey,
+			&i.WorksheetID,
+			&i.Value,
+			&i.State,
+			&i.VerdictSource,
+			&i.AiConfidence,
+			&i.Feedback,
+			&i.PointsAwarded,
+			&i.ChecksUsed,
+			&i.UpdatedAt,
+			&i.GradedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countLiveChildren = `-- name: CountLiveChildren :one
+SELECT COUNT(*) FROM worksheet_items
+WHERE parent_id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) CountLiveChildren(ctx context.Context, parentID pgtype.Int4) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveChildren, parentID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countWorksheetGradingPrompts = `-- name: CountWorksheetGradingPrompts :one
 SELECT COUNT(*) FROM worksheet_grading_prompts
 `
@@ -376,6 +571,15 @@ func (q *Queries) DeleteWorksheet(ctx context.Context, worksheetID int32) error 
 	return err
 }
 
+const deleteWorksheetAIVerdictsByItem = `-- name: DeleteWorksheetAIVerdictsByItem :exec
+DELETE FROM worksheet_ai_verdicts WHERE item_id = $1
+`
+
+func (q *Queries) DeleteWorksheetAIVerdictsByItem(ctx context.Context, itemID int32) error {
+	_, err := q.db.Exec(ctx, deleteWorksheetAIVerdictsByItem, itemID)
+	return err
+}
+
 const deleteWorksheetChart = `-- name: DeleteWorksheetChart :exec
 DELETE FROM worksheet_charts WHERE chart_id = $1
 `
@@ -424,6 +628,22 @@ DELETE FROM worksheet_templates WHERE template_id = $1
 
 func (q *Queries) DeleteWorksheetTemplate(ctx context.Context, templateID int32) error {
 	_, err := q.db.Exec(ctx, deleteWorksheetTemplate, templateID)
+	return err
+}
+
+const ensureWorksheetScore = `-- name: EnsureWorksheetScore :exec
+INSERT INTO worksheet_scores (user_id, worksheet_id, status, points, max_points, pending_count)
+VALUES ($1, $2, 'in_progress', 0, 0, 0)
+ON CONFLICT (user_id, worksheet_id) DO NOTHING
+`
+
+type EnsureWorksheetScoreParams struct {
+	UserID      string `json:"user_id"`
+	WorksheetID int32  `json:"worksheet_id"`
+}
+
+func (q *Queries) EnsureWorksheetScore(ctx context.Context, arg EnsureWorksheetScoreParams) error {
+	_, err := q.db.Exec(ctx, ensureWorksheetScore, arg.UserID, arg.WorksheetID)
 	return err
 }
 
@@ -570,6 +790,30 @@ func (q *Queries) GetWorksheetChartByKey(ctx context.Context, arg GetWorksheetCh
 		&i.ChartKey,
 		&i.Definition,
 		&i.AnswerKey,
+	)
+	return i, err
+}
+
+const getWorksheetChartForStudent = `-- name: GetWorksheetChartForStudent :one
+SELECT chart_id, course_id, chart_key, definition
+FROM worksheet_charts WHERE chart_id = $1
+`
+
+type GetWorksheetChartForStudentRow struct {
+	ChartID    int32  `json:"chart_id"`
+	CourseID   int32  `json:"course_id"`
+	ChartKey   string `json:"chart_key"`
+	Definition []byte `json:"definition"`
+}
+
+func (q *Queries) GetWorksheetChartForStudent(ctx context.Context, chartID int32) (GetWorksheetChartForStudentRow, error) {
+	row := q.db.QueryRow(ctx, getWorksheetChartForStudent, chartID)
+	var i GetWorksheetChartForStudentRow
+	err := row.Scan(
+		&i.ChartID,
+		&i.CourseID,
+		&i.ChartKey,
+		&i.Definition,
 	)
 	return i, err
 }
@@ -753,6 +997,33 @@ func (q *Queries) GetWorksheetScore(ctx context.Context, arg GetWorksheetScorePa
 	return i, err
 }
 
+const getWorksheetScoreForUpdate = `-- name: GetWorksheetScoreForUpdate :one
+SELECT user_id, worksheet_id, status, points, max_points, pending_count, submitted_at, updated_at FROM worksheet_scores
+WHERE user_id = $1 AND worksheet_id = $2
+FOR UPDATE
+`
+
+type GetWorksheetScoreForUpdateParams struct {
+	UserID      string `json:"user_id"`
+	WorksheetID int32  `json:"worksheet_id"`
+}
+
+func (q *Queries) GetWorksheetScoreForUpdate(ctx context.Context, arg GetWorksheetScoreForUpdateParams) (WorksheetScore, error) {
+	row := q.db.QueryRow(ctx, getWorksheetScoreForUpdate, arg.UserID, arg.WorksheetID)
+	var i WorksheetScore
+	err := row.Scan(
+		&i.UserID,
+		&i.WorksheetID,
+		&i.Status,
+		&i.Points,
+		&i.MaxPoints,
+		&i.PendingCount,
+		&i.SubmittedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getWorksheetTemplate = `-- name: GetWorksheetTemplate :one
 SELECT template_id, course_id, kind, name, body FROM worksheet_templates WHERE template_id = $1
 `
@@ -875,6 +1146,19 @@ func (q *Queries) InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWo
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const itemHasResponses = `-- name: ItemHasResponses :one
+SELECT EXISTS (
+    SELECT 1 FROM worksheet_responses WHERE item_id = $1
+) AS has_responses
+`
+
+func (q *Queries) ItemHasResponses(ctx context.Context, itemID int32) (bool, error) {
+	row := q.db.QueryRow(ctx, itemHasResponses, itemID)
+	var has_responses bool
+	err := row.Scan(&has_responses)
+	return has_responses, err
 }
 
 const listPendingTeacherResponsesByItem = `-- name: ListPendingTeacherResponsesByItem :many
@@ -1070,10 +1354,48 @@ func (q *Queries) ListWorksheetChartsByCourse(ctx context.Context, courseID int3
 	return items, nil
 }
 
+const listWorksheetChartsForStudent = `-- name: ListWorksheetChartsForStudent :many
+SELECT chart_id, course_id, chart_key, definition
+FROM worksheet_charts WHERE course_id = $1
+ORDER BY chart_key, chart_id
+`
+
+type ListWorksheetChartsForStudentRow struct {
+	ChartID    int32  `json:"chart_id"`
+	CourseID   int32  `json:"course_id"`
+	ChartKey   string `json:"chart_key"`
+	Definition []byte `json:"definition"`
+}
+
+func (q *Queries) ListWorksheetChartsForStudent(ctx context.Context, courseID int32) ([]ListWorksheetChartsForStudentRow, error) {
+	rows, err := q.db.Query(ctx, listWorksheetChartsForStudent, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorksheetChartsForStudentRow{}
+	for rows.Next() {
+		var i ListWorksheetChartsForStudentRow
+		if err := rows.Scan(
+			&i.ChartID,
+			&i.CourseID,
+			&i.ChartKey,
+			&i.Definition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetEvents = `-- name: ListWorksheetEvents :many
 SELECT id, user_id, worksheet_id, item_id, part_key, event, value, actor_id, created_at FROM worksheet_events
 WHERE worksheet_id = $1
-ORDER BY created_at, id
+ORDER BY created_at DESC, id DESC
 LIMIT $2
 `
 
@@ -1198,6 +1520,44 @@ func (q *Queries) ListWorksheetGradingPrompts(ctx context.Context) ([]WorksheetG
 	return items, nil
 }
 
+const listWorksheetItemAnswerKeys = `-- name: ListWorksheetItemAnswerKeys :many
+SELECT item_id, answer_key
+FROM worksheet_items
+WHERE worksheet_id = $1
+  AND item_id = ANY($2::int[])
+  AND deleted_at IS NULL
+`
+
+type ListWorksheetItemAnswerKeysParams struct {
+	WorksheetID int32   `json:"worksheet_id"`
+	ItemIds     []int32 `json:"item_ids"`
+}
+
+type ListWorksheetItemAnswerKeysRow struct {
+	ItemID    int32  `json:"item_id"`
+	AnswerKey []byte `json:"answer_key"`
+}
+
+func (q *Queries) ListWorksheetItemAnswerKeys(ctx context.Context, arg ListWorksheetItemAnswerKeysParams) ([]ListWorksheetItemAnswerKeysRow, error) {
+	rows, err := q.db.Query(ctx, listWorksheetItemAnswerKeys, arg.WorksheetID, arg.ItemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorksheetItemAnswerKeysRow{}
+	for rows.Next() {
+		var i ListWorksheetItemAnswerKeysRow
+		if err := rows.Scan(&i.ItemID, &i.AnswerKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetItems = `-- name: ListWorksheetItems :many
 SELECT item_id, worksheet_id, parent_id, position, type, schema_version, config, answer_key, points, grading, graded_marks, passage_id, review_flags, deleted_at FROM worksheet_items
 WHERE worksheet_id = $1 AND deleted_at IS NULL
@@ -1228,6 +1588,60 @@ func (q *Queries) ListWorksheetItems(ctx context.Context, worksheetID int32) ([]
 			&i.PassageID,
 			&i.ReviewFlags,
 			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorksheetItemsForStudent = `-- name: ListWorksheetItemsForStudent :many
+SELECT item_id, worksheet_id, parent_id, position, type, schema_version,
+       config, points, grading, graded_marks, passage_id
+FROM worksheet_items
+WHERE worksheet_id = $1 AND deleted_at IS NULL
+ORDER BY parent_id NULLS FIRST, position, item_id
+`
+
+type ListWorksheetItemsForStudentRow struct {
+	ItemID        int32          `json:"item_id"`
+	WorksheetID   int32          `json:"worksheet_id"`
+	ParentID      pgtype.Int4    `json:"parent_id"`
+	Position      int32          `json:"position"`
+	Type          string         `json:"type"`
+	SchemaVersion int32          `json:"schema_version"`
+	Config        []byte         `json:"config"`
+	Points        pgtype.Numeric `json:"points"`
+	Grading       string         `json:"grading"`
+	GradedMarks   []string       `json:"graded_marks"`
+	PassageID     pgtype.Int4    `json:"passage_id"`
+}
+
+func (q *Queries) ListWorksheetItemsForStudent(ctx context.Context, worksheetID int32) ([]ListWorksheetItemsForStudentRow, error) {
+	rows, err := q.db.Query(ctx, listWorksheetItemsForStudent, worksheetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorksheetItemsForStudentRow{}
+	for rows.Next() {
+		var i ListWorksheetItemsForStudentRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.WorksheetID,
+			&i.ParentID,
+			&i.Position,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.Config,
+			&i.Points,
+			&i.Grading,
+			&i.GradedMarks,
+			&i.PassageID,
 		); err != nil {
 			return nil, err
 		}
@@ -1304,10 +1718,12 @@ func (q *Queries) ListWorksheetPassagesByCourse(ctx context.Context, courseID in
 }
 
 const listWorksheetPassagesForWorksheet = `-- name: ListWorksheetPassagesForWorksheet :many
-SELECT DISTINCT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code
+SELECT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code
 FROM worksheet_passages p
-JOIN worksheet_items i ON i.passage_id = p.passage_id
-WHERE i.worksheet_id = $1 AND i.deleted_at IS NULL
+WHERE p.passage_id IN (
+    SELECT i.passage_id FROM worksheet_items i
+    WHERE i.worksheet_id = $1 AND i.deleted_at IS NULL AND i.passage_id IS NOT NULL
+)
 ORDER BY p.passage_id
 `
 
@@ -1339,9 +1755,10 @@ func (q *Queries) ListWorksheetPassagesForWorksheet(ctx context.Context, workshe
 }
 
 const listWorksheetResponsesForUser = `-- name: ListWorksheetResponsesForUser :many
-SELECT user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at FROM worksheet_responses
-WHERE worksheet_id = $1 AND user_id = $2
-ORDER BY item_id, part_key
+SELECT r.user_id, r.item_id, r.part_key, r.worksheet_id, r.value, r.state, r.verdict_source, r.ai_confidence, r.feedback, r.points_awarded, r.checks_used, r.updated_at, r.graded_at FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id
+WHERE r.worksheet_id = $1 AND r.user_id = $2 AND i.deleted_at IS NULL
+ORDER BY r.item_id, r.part_key
 `
 
 type ListWorksheetResponsesForUserParams struct {
@@ -1615,6 +2032,28 @@ func (q *Queries) ListWorksheetsByCourse(ctx context.Context, courseID int32) ([
 	return items, nil
 }
 
+const lockWorksheet = `-- name: LockWorksheet :one
+SELECT worksheet_id FROM worksheets WHERE worksheet_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockWorksheet(ctx context.Context, worksheetID int32) (int32, error) {
+	row := q.db.QueryRow(ctx, lockWorksheet, worksheetID)
+	var worksheet_id int32
+	err := row.Scan(&worksheet_id)
+	return worksheet_id, err
+}
+
+const lockWorksheetChart = `-- name: LockWorksheetChart :one
+SELECT chart_id FROM worksheet_charts WHERE chart_id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockWorksheetChart(ctx context.Context, chartID int32) (int32, error) {
+	row := q.db.QueryRow(ctx, lockWorksheetChart, chartID)
+	var chart_id int32
+	err := row.Scan(&chart_id)
+	return chart_id, err
+}
+
 const maxWorksheetItemPosition = `-- name: MaxWorksheetItemPosition :one
 SELECT COALESCE(MAX(position), 0)::int AS max_position
 FROM worksheet_items
@@ -1656,7 +2095,7 @@ func (q *Queries) SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetAc
 
 const softDeleteWorksheetItem = `-- name: SoftDeleteWorksheetItem :execrows
 UPDATE worksheet_items SET deleted_at = now()
-WHERE item_id = $1 AND deleted_at IS NULL
+WHERE (item_id = $1 OR parent_id = $1) AND deleted_at IS NULL
 `
 
 func (q *Queries) SoftDeleteWorksheetItem(ctx context.Context, itemID int32) (int64, error) {
@@ -2039,40 +2478,86 @@ func (q *Queries) UpsertWorksheetChartCell(ctx context.Context, arg UpsertWorksh
 	return i, err
 }
 
+const upsertWorksheetChartCells = `-- name: UpsertWorksheetChartCells :many
+INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
+SELECT $1, $2, p.row_key, p.col_key, p.value,
+       CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
+FROM (
+    SELECT unnest($3::text[]) AS row_key,
+           unnest($4::text[]) AS col_key,
+           unnest($5::text[]) AS value,
+           unnest($6::text[]) AS correct
+) AS p
+ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    correct = EXCLUDED.correct,
+    updated_at = now()
+RETURNING user_id, chart_id, row_key, col_key, value, correct, updated_at
+`
+
+type UpsertWorksheetChartCellsParams struct {
+	UserID   string   `json:"user_id"`
+	ChartID  int32    `json:"chart_id"`
+	RowKeys  []string `json:"row_keys"`
+	ColKeys  []string `json:"col_keys"`
+	Values   []string `json:"values"`
+	Corrects []string `json:"corrects"`
+}
+
+func (q *Queries) UpsertWorksheetChartCells(ctx context.Context, arg UpsertWorksheetChartCellsParams) ([]WorksheetChartCell, error) {
+	rows, err := q.db.Query(ctx, upsertWorksheetChartCells,
+		arg.UserID,
+		arg.ChartID,
+		arg.RowKeys,
+		arg.ColKeys,
+		arg.Values,
+		arg.Corrects,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetChartCell{}
+	for rows.Next() {
+		var i WorksheetChartCell
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ChartID,
+			&i.RowKey,
+			&i.ColKey,
+			&i.Value,
+			&i.Correct,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertWorksheetResponse = `-- name: UpsertWorksheetResponse :one
 INSERT INTO worksheet_responses (
-    user_id, item_id, part_key, worksheet_id, value, state, verdict_source,
-    ai_confidence, feedback, points_awarded, checks_used, graded_at
+    user_id, item_id, part_key, worksheet_id, value, state, checks_used
 ) VALUES (
-    $1, $2, $3, $4, CAST($12::text AS jsonb), $5, $6, $7, $8, $9, $10, $11
+    $1, $2, $3, $4, CAST($5::text AS jsonb), 'saved', 0
 )
 ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
-    worksheet_id = EXCLUDED.worksheet_id,
     value = EXCLUDED.value,
-    state = EXCLUDED.state,
-    verdict_source = EXCLUDED.verdict_source,
-    ai_confidence = EXCLUDED.ai_confidence,
-    feedback = EXCLUDED.feedback,
-    points_awarded = EXCLUDED.points_awarded,
-    checks_used = EXCLUDED.checks_used,
-    updated_at = now(),
-    graded_at = EXCLUDED.graded_at
+    updated_at = now()
+WHERE worksheet_responses.state = 'saved'
 RETURNING user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at
 `
 
 type UpsertWorksheetResponseParams struct {
-	UserID        string             `json:"user_id"`
-	ItemID        int32              `json:"item_id"`
-	PartKey       string             `json:"part_key"`
-	WorksheetID   int32              `json:"worksheet_id"`
-	State         string             `json:"state"`
-	VerdictSource pgtype.Text        `json:"verdict_source"`
-	AiConfidence  pgtype.Float4      `json:"ai_confidence"`
-	Feedback      pgtype.Text        `json:"feedback"`
-	PointsAwarded pgtype.Numeric     `json:"points_awarded"`
-	ChecksUsed    int32              `json:"checks_used"`
-	GradedAt      pgtype.Timestamptz `json:"graded_at"`
-	Value         string             `json:"value"`
+	UserID      string `json:"user_id"`
+	ItemID      int32  `json:"item_id"`
+	PartKey     string `json:"part_key"`
+	WorksheetID int32  `json:"worksheet_id"`
+	Value       string `json:"value"`
 }
 
 func (q *Queries) UpsertWorksheetResponse(ctx context.Context, arg UpsertWorksheetResponseParams) (WorksheetResponse, error) {
@@ -2081,13 +2566,6 @@ func (q *Queries) UpsertWorksheetResponse(ctx context.Context, arg UpsertWorkshe
 		arg.ItemID,
 		arg.PartKey,
 		arg.WorksheetID,
-		arg.State,
-		arg.VerdictSource,
-		arg.AiConfidence,
-		arg.Feedback,
-		arg.PointsAwarded,
-		arg.ChecksUsed,
-		arg.GradedAt,
 		arg.Value,
 	)
 	var i WorksheetResponse
@@ -2107,6 +2585,75 @@ func (q *Queries) UpsertWorksheetResponse(ctx context.Context, arg UpsertWorkshe
 		&i.GradedAt,
 	)
 	return i, err
+}
+
+const upsertWorksheetResponses = `-- name: UpsertWorksheetResponses :many
+INSERT INTO worksheet_responses (
+    user_id, item_id, part_key, worksheet_id, value, state, checks_used
+)
+SELECT $1, p.item_id, p.part_key, $2, CAST(p.value AS jsonb), 'saved', 0
+FROM (
+    SELECT unnest($3::int[]) AS item_id,
+           unnest($4::text[]) AS part_key,
+           unnest($5::text[]) AS value
+) AS p
+WHERE EXISTS (
+    SELECT 1 FROM worksheet_items i
+    WHERE i.item_id = p.item_id AND i.worksheet_id = $2 AND i.deleted_at IS NULL
+)
+ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    updated_at = now()
+WHERE worksheet_responses.state = 'saved'
+RETURNING user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at
+`
+
+type UpsertWorksheetResponsesParams struct {
+	UserID      string   `json:"user_id"`
+	WorksheetID int32    `json:"worksheet_id"`
+	ItemIds     []int32  `json:"item_ids"`
+	PartKeys    []string `json:"part_keys"`
+	Values      []string `json:"values"`
+}
+
+func (q *Queries) UpsertWorksheetResponses(ctx context.Context, arg UpsertWorksheetResponsesParams) ([]WorksheetResponse, error) {
+	rows, err := q.db.Query(ctx, upsertWorksheetResponses,
+		arg.UserID,
+		arg.WorksheetID,
+		arg.ItemIds,
+		arg.PartKeys,
+		arg.Values,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetResponse{}
+	for rows.Next() {
+		var i WorksheetResponse
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ItemID,
+			&i.PartKey,
+			&i.WorksheetID,
+			&i.Value,
+			&i.State,
+			&i.VerdictSource,
+			&i.AiConfidence,
+			&i.Feedback,
+			&i.PointsAwarded,
+			&i.ChecksUsed,
+			&i.UpdatedAt,
+			&i.GradedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertWorksheetScore = `-- name: UpsertWorksheetScore :one
@@ -2188,4 +2735,19 @@ func (q *Queries) UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWor
 		&i.DueAt,
 	)
 	return i, err
+}
+
+const worksheetHasAnswers = `-- name: WorksheetHasAnswers :one
+SELECT (
+    EXISTS (SELECT 1 FROM worksheet_responses AS r WHERE r.worksheet_id = $1)
+    OR EXISTS (SELECT 1 FROM worksheet_scores AS s WHERE s.worksheet_id = $1)
+    OR EXISTS (SELECT 1 FROM worksheet_grading_log AS g WHERE g.worksheet_id = $1)
+) AS has_answers
+`
+
+func (q *Queries) WorksheetHasAnswers(ctx context.Context, worksheetID int32) (pgtype.Bool, error) {
+	row := q.db.QueryRow(ctx, worksheetHasAnswers, worksheetID)
+	var has_answers pgtype.Bool
+	err := row.Scan(&has_answers)
+	return has_answers, err
 }

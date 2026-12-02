@@ -6,61 +6,30 @@
   "additionalProperties": false,
   "required": ["targets"],
   "properties": {
-    "credit": { "enum": ["all_or_nothing", "proportional", "at_least"] },
-    "need": { "type": "integer", "minimum": 0 },
-    "match_count": { "type": "integer", "minimum": 1 },
+    "credit": { "enum": ["all_or_nothing", "proportional"] },
+    "need": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "How many targets must be found. 0 means all of them. This is how a \"2 of 3\" item is written."
+    },
     "targets": {
       "type": "array",
       "minItems": 1,
+      "description": "One entry per thing to find. label is config.labels[].id, or empty when the item has no labels. units are 0-based indexes of config.unit (word, phrase, or line). text is that unit's text so the editor can re-anchor after a passage edit; the grader does not read it.",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["units"],
+        "required": ["units", "text"],
         "properties": {
           "label": { "type": "string" },
           "units": {
             "type": "array",
             "minItems": 1,
             "items": { "type": "integer", "minimum": 0 }
-          }
-        }
-      }
-    },
-    "selections": {
-      "type": "array",
-      "minItems": 1,
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["positions"],
-        "properties": {
-          "label": { "type": "string", "minLength": 1 },
-          "positions": {
-            "type": "array",
-            "minItems": 1,
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["line", "text"],
-              "properties": {
-                "line": { "type": "integer", "minimum": 1 },
-                "token_start": { "type": "integer", "minimum": 0 },
-                "token_end": { "type": "integer", "minimum": 0 },
-                "text": { "type": "string", "minLength": 1 }
-              }
-            }
-          }
+          },
+          "text": { "type": "string", "minLength": 1 }
         }
       }
     }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": { "credit": { "const": "at_least" } },
-        "required": ["credit"]
-      },
-      "then": { "required": ["match_count"] }
-    }
-  ]
+  }
 }

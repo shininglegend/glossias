@@ -153,12 +153,6 @@
       "dalet": "d",
       "vav": "w",
       "yod": "y"
-    },
-    "chains": [
-      ["gimel", "g"],
-      ["dalet", "d"],
-      ["vav", "w"],
-      ["yod", "y"]
-    ]
+    }
   }
 }

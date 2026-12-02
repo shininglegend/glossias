@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -251,7 +253,7 @@ func (g *gen) people() {
 	g.ds.SuperAdmin = "seed_super_admin"
 	g.user(g.ds.SuperAdmin, "Seed Super Admin", true)
 
-	allCourses := append(append([]int{}, g.ds.PaidCourses...), g.ds.TrialCourses...)
+	allCourses := slices.Concat(g.ds.PaidCourses, g.ds.TrialCourses)
 	for _, c := range allCourses {
 		id := fmt.Sprintf("seed_course_admin_%d", c)
 		g.user(id, fmt.Sprintf("Seed Course Admin %d", c), false)
@@ -451,7 +453,7 @@ func (g *gen) progress() {
 	}
 
 	attemptID := 0
-	students := append(append([]string{}, g.ds.Students[KindPaid]...), g.ds.Students[KindUnpaid]...)
+	students := slices.Concat(g.ds.Students[KindPaid], g.ds.Students[KindUnpaid])
 	for _, user := range students {
 		for _, s := range g.ds.Stories {
 			if s.Trial || g.r.Float64() >= g.spec.ProgressFraction {
@@ -522,7 +524,7 @@ func (g *gen) worksheets() {
 	var itemID int32
 	var sheetID int32
 	var logged bool
-	courses := append(append([]int{}, g.ds.PaidCourses...), g.ds.TrialCourses...)
+	courses := slices.Concat(g.ds.PaidCourses, g.ds.TrialCourses)
 	for _, course := range courses {
 		var story any
 		if id, ok := g.storyInCourse(course); ok {
@@ -565,7 +567,8 @@ func (g *gen) seedSheet(course int, sheetID, itemID *int32, code, title, status 
 	if status == "published" {
 		due = now.Add(14 * 24 * time.Hour)
 	}
-	g.add("worksheets", id, int32(course), code, int32(7), int32(code[len(code)-1]-'0'), title, "he", story,
+	week, part := parseSheetCode(code)
+	g.add("worksheets", id, int32(course), code, week, part, title, "he", story,
 		seedNum("20"), status, nil, due,
 		`{"feedback":"per_item","checks_per_item":1,"graded_marks":[]}`,
 		int32(1), "workbook/"+code, now, now)
@@ -611,13 +614,10 @@ func (g *gen) seedPublishedItems(sheetID, courseID int32, itemID *int32) int {
 		seedJSON(map[string]any{
 			"prompt": seedDoc("Find the form in the passage.", "en"), "unit": "word",
 			"passage_id": courseID, "max_selections": 1,
+			"labels": []any{map[string]any{"id": "form", "name": "form"}},
 		}),
 		seedJSON(map[string]any{
-			"targets": []any{map[string]any{"label": "form", "units": []int{0}}},
-			"selections": []any{map[string]any{
-				"label":     "form",
-				"positions": []any{map[string]any{"line": 1, "token_start": 0, "token_end": 1, "text": "yoshev"}},
-			}},
+			"targets": []any{map[string]any{"label": "form", "units": []int{0}, "text": "yoshev"}},
 		}), courseID)
 	return int(responseID)
 }
@@ -638,6 +638,16 @@ func (g *gen) storyInCourse(course int) (int32, bool) {
 		}
 	}
 	return 0, false
+}
+
+func parseSheetCode(code string) (int32, int32) {
+	weekS, partS, ok := strings.Cut(code, ".")
+	week, errW := strconv.Atoi(weekS)
+	part, errP := strconv.Atoi(partS)
+	if !ok || errW != nil || errP != nil || fmt.Sprintf("%d.%d", week, part) != code {
+		panic("worksheet code " + code)
+	}
+	return int32(week), int32(part)
 }
 
 func seedDoc(text, lang string) map[string]any {

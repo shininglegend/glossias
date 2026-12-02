@@ -105,6 +105,35 @@ type Item struct {
 	PassageID     *int            `json:"passageId,omitempty"`
 	ReviewFlags   []string        `json:"reviewFlags"`
 	DeletedAt     *time.Time      `json:"deletedAt,omitempty"`
+	// WorksheetVersion is the worksheet version the editor read. Item writes
+	// bump it; a stale value returns ErrConflict. It is not stored on the item.
+	WorksheetVersion int `json:"worksheetVersion,omitempty"`
+}
+
+// StudentItem is one live item as a student reads it. AnswerKey is set only
+// after that item has been checked or the worksheet has been submitted.
+// Review flags are never included.
+type StudentItem struct {
+	ID            int             `json:"id"`
+	WorksheetID   int             `json:"worksheetId"`
+	ParentID      *int            `json:"parentId,omitempty"`
+	Position      int             `json:"position"`
+	Type          string          `json:"type"`
+	SchemaVersion int             `json:"schemaVersion"`
+	Config        json.RawMessage `json:"config"`
+	AnswerKey     json.RawMessage `json:"answerKey,omitempty"`
+	Points        float64         `json:"points"`
+	Grading       string          `json:"grading"`
+	GradedMarks   []string        `json:"gradedMarks"`
+	PassageID     *int            `json:"passageId,omitempty"`
+}
+
+// StudentChart is a paradigm without its answer key.
+type StudentChart struct {
+	ID         int             `json:"id"`
+	CourseID   int             `json:"courseId"`
+	Key        string          `json:"key"`
+	Definition json.RawMessage `json:"definition"`
 }
 
 // Template is a worksheet skeleton or a saved item, with {variables} in the body.
@@ -237,11 +266,13 @@ type GradingLog struct {
 	CreatedAt            time.Time `json:"createdAt"`
 }
 
-// SheetView is what opening a worksheet reads: the sheet, its live items, the
-// passages those items use, and one student's answers.
+// SheetView is what opening a published worksheet reads: the sheet, its live
+// items without review flags, the passages those items use, and one student's
+// answers. Answer keys are attached only for items the student has checked
+// or for every item once the worksheet is submitted.
 type SheetView struct {
-	Worksheet Worksheet  `json:"worksheet"`
-	Items     []Item     `json:"items"`
-	Passages  []Passage  `json:"passages"`
-	Responses []Response `json:"responses"`
+	Worksheet Worksheet     `json:"worksheet"`
+	Items     []StudentItem `json:"items"`
+	Passages  []Passage     `json:"passages"`
+	Responses []Response    `json:"responses"`
 }

@@ -1,9 +1,29 @@
 package registry
 
 import (
+	"embed"
 	"encoding/json"
+	"io/fs"
+	"strings"
 	"testing"
 )
+
+//go:embed fixtures/*.json
+var fixtureFS embed.FS
+
+func fixtureNames() ([]string, error) {
+	entries, err := fs.ReadDir(fixtureFS, "fixtures")
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+			names = append(names, strings.TrimSuffix(entry.Name(), ".json"))
+		}
+	}
+	return names, nil
+}
 
 func TestRegistryLoadsElevenTypes(t *testing.T) {
 	got := Types()
@@ -27,13 +47,13 @@ func TestRegistryLoadsElevenTypes(t *testing.T) {
 }
 
 func TestFixturesMatchSchemas(t *testing.T) {
-	names, err := FixtureNames()
+	names, err := fixtureNames()
 	if err != nil {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
 	for _, name := range names {
-		raw, err := ReadFixture(name)
+		raw, err := fixtureFS.ReadFile("fixtures/" + name + ".json")
 		if err != nil {
 			t.Fatal(err)
 		}

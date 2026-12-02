@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 
-	"glossias/src/pkg/database"
 	"glossias/src/pkg/generated/db"
 	"glossias/src/pkg/models"
 
@@ -24,21 +23,29 @@ var (
 	ErrInvalid = errors.New("invalid worksheet data")
 	// ErrNoDatabase is returned when SetDB has not been called.
 	ErrNoDatabase = errors.New("database not initialized")
+	// ErrLocked is returned when an autosave or a check cannot change the row:
+	// the answer is no longer in the saved state, or its checks are used up.
+	ErrLocked = errors.New("response is locked")
+	// ErrWorksheetHasAnswers is returned when a worksheet that already has
+	// student work would be deleted.
+	ErrWorksheetHasAnswers = errors.New("worksheet has student answers")
+	// ErrChartHasCells is returned when a chart that already has student cells
+	// would be deleted.
+	ErrChartHasCells = errors.New("chart has student cells")
+	// ErrItemHasAnswers is returned when an item that already has answers
+	// would change type.
+	ErrItemHasAnswers = errors.New("item has student answers")
 )
 
 // SetDB points the worksheet package at a database connection. Pass the same
 // value main passes to models.SetDB.
 func SetDB(d any) {
-	switch conn := d.(type) {
-	case db.DBTX:
-		queries = db.New(&models.ContextTxRouter{Base: conn})
-	case *database.MockDBTX:
-		queries = db.New(conn)
-	case *database.ReconnectableDBTX:
-		queries = db.New(&models.ContextTxRouter{Base: conn})
-	default:
+	conn, ok := d.(db.DBTX)
+	if !ok {
 		queries = nil
+		return
 	}
+	queries = db.New(&models.ContextTxRouter{Base: conn})
 }
 
 func ready() error {

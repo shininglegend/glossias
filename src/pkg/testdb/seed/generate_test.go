@@ -3,10 +3,13 @@ package seed
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
-	"glossias/schemas/worksheets"
+	"glossias/src/pkg/worksheets"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestGenerateDeterministic(t *testing.T) {
@@ -85,7 +88,7 @@ func TestGenerateInvariants(t *testing.T) {
 			for _, ref := range ds.Worksheets {
 				sheets[[2]any{ref.CourseID, ref.Code}] = ref.Status
 			}
-			for _, course := range append(append([]int{}, ds.PaidCourses...), ds.TrialCourses...) {
+			for _, course := range slices.Concat(ds.PaidCourses, ds.TrialCourses) {
 				if sheets[[2]any{course, "7.1"}] != "published" || sheets[[2]any{course, "7.2"}] != "draft" {
 					t.Errorf("course %d worksheets = %v", course, sheets)
 				}
@@ -101,23 +104,25 @@ func TestGenerateInvariants(t *testing.T) {
 				return -1
 			}
 			typeCol, configCol, keyCol, gradingCol := col("type"), col("config"), col("answer_key"), col("grading")
-			parentCol := col("parent_id")
+			parentCol, pointsCol := col("parent_id"), col("points")
 			var children int
 			for _, row := range items.Rows {
-				itemType := row[typeCol].(string)
-				if err := registry.ValidateConfig(itemType, json.RawMessage(row[configCol].(string))); err != nil {
-					t.Errorf("%s config: %v", itemType, err)
+				item := worksheets.Item{
+					Type:    row[typeCol].(string),
+					Grading: row[gradingCol].(string),
+					Config:  json.RawMessage(row[configCol].(string)),
+					Points:  numericFloat(row[pointsCol]),
 				}
 				if key, ok := row[keyCol].(string); ok {
-					if err := registry.ValidateAnswerKey(itemType, json.RawMessage(key)); err != nil {
-						t.Errorf("%s key: %v", itemType, err)
-					}
-				}
-				if !registry.AllowsGrading(itemType, row[gradingCol].(string)) {
-					t.Errorf("%s grading %s", itemType, row[gradingCol])
+					item.AnswerKey = json.RawMessage(key)
 				}
 				if row[parentCol] != nil {
+					id := int(row[parentCol].(int32))
+					item.ParentID = &id
 					children++
+				}
+				if err := worksheets.ValidateItem(item); err != nil {
+					t.Errorf("%s: %v", item.Type, err)
 				}
 			}
 			if children == 0 {
@@ -137,4 +142,16 @@ func TestGenerateInvariants(t *testing.T) {
 			}
 		})
 	}
+}
+
+func numericFloat(v any) float64 {
+	n, ok := v.(pgtype.Numeric)
+	if !ok || !n.Valid {
+		return 0
+	}
+	f, err := n.Float64Value()
+	if err != nil || !f.Valid {
+		return 0
+	}
+	return f.Float64
 }

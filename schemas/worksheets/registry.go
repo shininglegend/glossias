@@ -7,7 +7,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 
@@ -21,9 +21,6 @@ var registryJSON []byte
 
 //go:embed *.schema.json
 var schemaFS embed.FS
-
-//go:embed fixtures/*.json
-var fixtureFS embed.FS
 
 // Type is one item type: the schemas it validates and the grading modes it allows.
 type Type struct {
@@ -115,14 +112,28 @@ func compile(c *jsonschema.Compiler, name string) error {
 // Types returns the eleven item types in registry order.
 func Types() []Type {
 	load()
-	out := make([]Type, len(types))
-	copy(out, types)
-	return out
+	return slices.Clone(types)
+}
+
+// LoadError returns the error from loading the schemas, if there was one.
+func LoadError() error {
+	load()
+	return loadErr
+}
+
+// MustLoad panics when the schemas failed to load. Call it at startup.
+func MustLoad() {
+	if err := LoadError(); err != nil {
+		panic(err)
+	}
 }
 
 // Lookup returns the registry entry for an item type.
 func Lookup(itemType string) (Type, bool) {
 	load()
+	if loadErr != nil {
+		return Type{}, false
+	}
 	t, ok := byName[itemType]
 	return t, ok
 }
@@ -142,17 +153,16 @@ func AllowsGrading(itemType, grading string) bool {
 	if !ok {
 		return false
 	}
-	for _, g := range t.Grading {
-		if g == grading {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(t.Grading, grading)
 }
 
 // ValidateConfig checks config against the item type's schema.
 func ValidateConfig(itemType string, config json.RawMessage) error {
-	t, ok := Lookup(itemType)
+	load()
+	if loadErr != nil {
+		return loadErr
+	}
+	t, ok := byName[itemType]
 	if !ok {
 		return fmt.Errorf("unknown item type %q", itemType)
 	}
@@ -162,7 +172,11 @@ func ValidateConfig(itemType string, config json.RawMessage) error {
 // ValidateAnswerKey checks a key when one is present. A missing key is valid:
 // imported items can be saved with needs_key before the professor types one.
 func ValidateAnswerKey(itemType string, key json.RawMessage) error {
-	if _, ok := Lookup(itemType); !ok {
+	load()
+	if loadErr != nil {
+		return loadErr
+	}
+	if _, ok := byName[itemType]; !ok {
 		return fmt.Errorf("unknown item type %q", itemType)
 	}
 	if isNull(key) {
@@ -203,24 +217,4 @@ func validate(schemaName string, raw json.RawMessage) error {
 func isNull(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
-}
-
-// FixtureNames lists the JSON fixtures shipped with the registry.
-func FixtureNames() ([]string, error) {
-	entries, err := fs.ReadDir(fixtureFS, "fixtures")
-	if err != nil {
-		return nil, err
-	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
-			names = append(names, strings.TrimSuffix(entry.Name(), ".json"))
-		}
-	}
-	return names, nil
-}
-
-// ReadFixture returns one fixture file.
-func ReadFixture(name string) ([]byte, error) {
-	return fixtureFS.ReadFile("fixtures/" + name + ".json")
 }

@@ -2,6 +2,7 @@ package worksheets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -62,7 +63,7 @@ func SaveGradingPrompt(ctx context.Context, text, note, userID string) (GradingP
 	if err == nil {
 		return ActivateGradingPrompt(ctx, int(existing.ID), userID)
 	}
-	if dbErr(err) != ErrNotFound {
+	if !errors.Is(dbErr(err), ErrNotFound) {
 		return GradingPrompt{}, err
 	}
 	row, err := queries.InsertWorksheetGradingPrompt(ctx, db.InsertWorksheetGradingPromptParams{

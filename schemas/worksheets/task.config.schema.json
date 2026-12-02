@@ -6,7 +6,11 @@
   "additionalProperties": false,
   "required": ["boxes", "checks"],
   "properties": {
-    "boxes": { "type": "integer", "minimum": 1 },
+    "boxes": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Must equal the number of checks. The grader awards the point only when this many boxes are ticked."
+    },
     "checks": {
       "type": "array",
       "minItems": 1,

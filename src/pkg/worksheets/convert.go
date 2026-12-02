@@ -144,25 +144,25 @@ func jsonOrNull(raw json.RawMessage) pgtype.Text {
 	return pgtype.Text{String: string(raw), Valid: true}
 }
 
-func jsonString(raw json.RawMessage, fallback string) string {
-	if isNullJSON(raw) {
-		return fallback
+func sameJSON(a, b json.RawMessage) bool {
+	if isNullJSON(a) && isNullJSON(b) {
+		return true
 	}
-	return string(raw)
+	var left, right any
+	if json.Unmarshal(a, &left) != nil || json.Unmarshal(b, &right) != nil {
+		return bytes.Equal(bytes.TrimSpace(a), bytes.TrimSpace(b))
+	}
+	ab, errA := json.Marshal(left)
+	bb, errB := json.Marshal(right)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return bytes.Equal(ab, bb)
 }
 
 func isNullJSON(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
-}
-
-func copyStrings(s []string) []string {
-	if s == nil {
-		return nil
-	}
-	out := make([]string, len(s))
-	copy(out, s)
-	return out
 }
 
 func nonNilStrings(s []string) []string {

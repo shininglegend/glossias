@@ -33,13 +33,13 @@
     },
     "chart_ref": {
       "chart_key": "07-paal-qatal",
-      "rows": ["מָצָא", "שָׁמַע", "קָרַב"]
+      "rows": ["r1", "r2", "r3"]
     }
   },
   "answer_key": {
     "cells": {
-      "מָצָא/אתה": { "accepted": ["מָצָאתָ"] },
-      "מָצָא/את": { "accepted": ["מָצָאת"] }
+      "r1/atah": { "accepted": ["מָצָאתָ"] },
+      "r1/at": { "accepted": ["מָצָאת"] }
     }
   }
 }

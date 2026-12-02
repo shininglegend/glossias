@@ -498,8 +498,13 @@ func GetLineText(ctx context.Context, storyID int, lineNumber int) (string, erro
 	return text, nil
 }
 
-// withTransaction executes a function within a database transaction
-func withTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+// WithTransaction executes fn inside a database transaction. Queries see the
+// transaction through ContextTxRouter. A call that is already inside a
+// transaction runs fn on that same transaction.
+func WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+	if _, ok := ctx.Value(TxContextKey{}).(db.DBTX); ok {
+		return fn(ctx)
+	}
 	var pool *pgxpool.Pool
 	if p, ok := rawConn.(*pgxpool.Pool); ok {
 		pool = p
@@ -527,6 +532,10 @@ func withTransaction(ctx context.Context, fn func(ctx context.Context) error) er
 	// Fallback for other connection types
 	fmt.Println("# Connection type not recognized. Transactions disabled.")
 	return fn(ctx)
+}
+
+func withTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+	return WithTransaction(ctx, fn)
 }
 
 func GetAllStories(ctx context.Context, language string, userID string) ([]Story, error) {

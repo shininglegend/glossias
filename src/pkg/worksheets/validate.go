@@ -1,25 +1,16 @@
 package worksheets
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"glossias/schemas/worksheets"
+	"glossias/src/pkg/worksheets/grading"
 )
-
-// Mark categories a worksheet or item can choose to grade. Cantillation and
-// other marks that are never graded are not in this list.
-var markCategories = map[string]struct{}{
-	"vowels":         {},
-	"dagesh":         {},
-	"shin_sin":       {},
-	"accents":        {},
-	"breathings":     {},
-	"iota_subscript": {},
-	"diaeresis":      {},
-}
 
 var reviewFlags = map[string]struct{}{
 	"needs_key":      {},
@@ -68,13 +59,13 @@ var aiVerdicts = map[string]struct{}{
 
 // ParseCode splits a worksheet code such as "7.1" into its week and part.
 func ParseCode(code string) (int, int, error) {
-	weekS, partS, ok := strings.Cut(strings.TrimSpace(code), ".")
+	weekS, partS, ok := strings.Cut(code, ".")
 	if !ok || weekS == "" || partS == "" || strings.Contains(partS, ".") {
 		return 0, 0, fmt.Errorf("%w: code %q", ErrInvalid, code)
 	}
 	week, errW := strconv.Atoi(weekS)
 	part, errP := strconv.Atoi(partS)
-	if errW != nil || errP != nil || week < 1 || part < 1 {
+	if errW != nil || errP != nil || week < 1 || part < 1 || fmt.Sprintf("%d.%d", week, part) != code {
 		return 0, 0, fmt.Errorf("%w: code %q", ErrInvalid, code)
 	}
 	return week, part, nil
@@ -102,14 +93,17 @@ func ValidateWorksheet(in Worksheet) error {
 	if in.ExpectedPoints != nil && *in.ExpectedPoints < 0 {
 		return fmt.Errorf("%w: expected points", ErrInvalid)
 	}
-	if _, err := normalizeSettings(in.Settings); err != nil {
-		return err
+	if in.AvailableFrom != nil && in.DueAt != nil && in.DueAt.Before(*in.AvailableFrom) {
+		return fmt.Errorf("%w: due before open", ErrInvalid)
 	}
-	return nil
+	return validateSettings(in.Settings, in.LanguageCode)
 }
 
 // ValidateItem checks an item against its type's JSON Schema and grading rules.
 func ValidateItem(in Item) error {
+	if err := registry.LoadError(); err != nil {
+		return err
+	}
 	if _, ok := registry.Lookup(in.Type); !ok {
 		return fmt.Errorf("%w: unknown type %q", ErrInvalid, in.Type)
 	}
@@ -138,43 +132,64 @@ func ValidateItem(in Item) error {
 		}
 	}
 	for _, mark := range in.GradedMarks {
-		if _, ok := markCategories[mark]; !ok {
+		if !knownMark(mark) {
+			return fmt.Errorf("%w: graded mark %q", ErrInvalid, mark)
+		}
+	}
+	return crossCheck(in)
+}
+
+func knownMark(mark string) bool {
+	for _, code := range []string{LangHebrew, LangGreek} {
+		pack, ok := grading.PackFor(code)
+		if ok && slices.Contains(pack.MarkCategories, mark) {
+			return true
+		}
+	}
+	return false
+}
+
+func marksForLanguage(language string, marks []string) error {
+	if len(marks) == 0 {
+		return nil
+	}
+	pack, ok := grading.PackFor(language)
+	if !ok {
+		return fmt.Errorf("%w: language %q", ErrInvalid, language)
+	}
+	for _, mark := range marks {
+		if !slices.Contains(pack.MarkCategories, mark) {
 			return fmt.Errorf("%w: graded mark %q", ErrInvalid, mark)
 		}
 	}
 	return nil
 }
 
-func normalizeSettings(raw json.RawMessage) (json.RawMessage, error) {
+func validateSettings(raw json.RawMessage, language string) error {
 	if isNullJSON(raw) {
 		raw = json.RawMessage(`{}`)
 	}
-	if !json.Valid(raw) {
-		return nil, fmt.Errorf("%w: settings are not json", ErrInvalid)
-	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
 	var s struct {
 		Feedback      string   `json:"feedback"`
 		ChecksPerItem *int     `json:"checks_per_item"`
 		GradedMarks   []string `json:"graded_marks"`
 		LatePolicy    string   `json:"late_policy"`
 	}
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return nil, fmt.Errorf("%w: settings: %v", ErrInvalid, err)
+	if err := dec.Decode(&s); err != nil {
+		return fmt.Errorf("%w: settings: %v", ErrInvalid, err)
 	}
 	switch s.Feedback {
 	case "", FeedbackPerItem, FeedbackOnSubmit:
 	default:
-		return nil, fmt.Errorf("%w: feedback %q", ErrInvalid, s.Feedback)
+		return fmt.Errorf("%w: feedback %q", ErrInvalid, s.Feedback)
 	}
 	if s.ChecksPerItem != nil && *s.ChecksPerItem < 0 {
-		return nil, fmt.Errorf("%w: checks_per_item", ErrInvalid)
+		return fmt.Errorf("%w: checks_per_item", ErrInvalid)
 	}
-	for _, mark := range s.GradedMarks {
-		if _, ok := markCategories[mark]; !ok {
-			return nil, fmt.Errorf("%w: graded mark %q", ErrInvalid, mark)
-		}
-	}
-	return raw, nil
+	// late_policy stays a free string: the spec names the field and not its values.
+	return marksForLanguage(language, s.GradedMarks)
 }
 
 func requireJSON(raw json.RawMessage, what string) error {

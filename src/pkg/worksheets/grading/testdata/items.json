@@ -1,0 +1,1277 @@
+{
+  "cases": [
+    {
+      "name": "response: comprehension answer matches the key",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+          ]
+        }
+      },
+      "response": {
+        "text": "האיש והאשה אהבו בשר"
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "response: other word order goes to AI",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto_then_ai",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+          ]
+        }
+      },
+      "response": {
+        "text": "האשה והאיש אהבו בשר"
+      },
+      "want": {
+        "verdict": "needs_ai",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: exact match skips AI",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto_then_ai",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+          ]
+        }
+      },
+      "response": {
+        "text": "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "response: final slip is wrong and named",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "שָׁלוֹם"
+          ]
+        }
+      },
+      "response": {
+        "text": "שלומ"
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0,
+        "parts": [
+          {
+            "key": "",
+            "correct": false,
+            "final_form_slip": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "response: whitespace only is unanswered",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+          ]
+        }
+      },
+      "response": {
+        "text": "   "
+      },
+      "want": {
+        "verdict": "unanswered",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: missing response is unanswered",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+          ]
+        }
+      },
+      "response": null,
+      "want": {
+        "verdict": "unanswered",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: teacher-graded essay",
+      "item": {
+        "type": "response",
+        "points": 3,
+        "grading": "teacher",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "en",
+          "size": "paragraph"
+        },
+        "answer_key": {}
+      },
+      "response": {
+        "text": "God first reveals himself..."
+      },
+      "want": {
+        "verdict": "needs_teacher",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: composition with no key goes to AI",
+      "item": {
+        "type": "response",
+        "points": 2,
+        "grading": "ai",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "size": "paragraph"
+        },
+        "answer_key": {}
+      },
+      "response": {
+        "text": "וַיְהִי"
+      },
+      "want": {
+        "verdict": "needs_ai",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: number inside the range",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "range": {
+            "min": 3,
+            "max": 5
+          }
+        }
+      },
+      "response": {
+        "text": "4"
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "response: number outside the range",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "range": {
+            "min": 3,
+            "max": 5
+          }
+        }
+      },
+      "response": {
+        "text": "6"
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: single-number range",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "range": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      },
+      "response": {
+        "text": " 7.0 "
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "response: not a number",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "range": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      },
+      "response": {
+        "text": "seven"
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0,
+        "reason": "not_a_number"
+      }
+    },
+    {
+      "name": "response: hex is not a number",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "range": {
+            "min": 16,
+            "max": 16
+          }
+        }
+      },
+      "response": {
+        "text": "0x10"
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0,
+        "reason": "not_a_number"
+      }
+    },
+    {
+      "name": "response: letter name with alias",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "en"
+        },
+        "answer_key": {
+          "accepted": [
+            "tsade"
+          ],
+          "aliases": [
+            "tsadi",
+            "tzadi"
+          ]
+        }
+      },
+      "response": {
+        "text": "Tsadi"
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "response: set in any order, proportional",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "answer_shape": "set"
+        },
+        "answer_key": {
+          "targets": [
+            [
+              "וַיֹּאמֶר"
+            ],
+            [
+              "וַיֵּלֶךְ"
+            ],
+            [
+              "וַיָּבֹא"
+            ]
+          ],
+          "credit": "proportional"
+        }
+      },
+      "response": {
+        "items": [
+          "ויבא",
+          "ויאמר",
+          "ויעש"
+        ]
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 0.67
+      }
+    },
+    {
+      "name": "response: set needing 2 of 3, all or nothing",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "answer_shape": "set"
+        },
+        "answer_key": {
+          "targets": [
+            [
+              "עָמַד"
+            ],
+            [
+              "אָמַר"
+            ],
+            [
+              "שָׁמַע"
+            ]
+          ],
+          "need": 2,
+          "credit": "all_or_nothing"
+        }
+      },
+      "response": {
+        "items": [
+          "שמע",
+          "עמד"
+        ]
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "response: set repeated answer counts once",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "answer_shape": "set"
+        },
+        "answer_key": {
+          "targets": [
+            [
+              "אָמַר"
+            ],
+            [
+              "שָׁמַע"
+            ]
+          ]
+        }
+      },
+      "response": {
+        "items": [
+          "אמר",
+          "אמר"
+        ]
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 0.5
+      }
+    },
+    {
+      "name": "response: greek accent slip under graded accents",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "grc",
+        "graded_marks": [
+          "accents",
+          "breathings"
+        ],
+        "config": {},
+        "answer_key": {
+          "accepted": [
+            "λόγος"
+          ]
+        }
+      },
+      "response": {
+        "text": "λογος"
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0,
+        "parts": [
+          {
+            "key": "",
+            "correct": false,
+            "mark_slips": [
+              "accents"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "cloze: dialogue verb from 7.3",
+      "item": {
+        "type": "cloze",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "blanks": {
+            "b1": {
+              "accepted": [
+                "אֲהַבְתֶּם"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "blanks": {
+          "b1": "אהבתם"
+        }
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "cloze: two blanks, one point, all or nothing",
+      "item": {
+        "type": "cloze",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "blanks": {
+            "b1": {
+              "accepted": [
+                "אֶתֵּן"
+              ]
+            },
+            "b2": {
+              "accepted": [
+                "נָתַתָּ"
+              ]
+            }
+          },
+          "credit": "all_or_nothing"
+        }
+      },
+      "response": {
+        "blanks": {
+          "b1": "אתן",
+          "b2": "נתנו"
+        }
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "cloze: consonants match despite missing vowels",
+      "item": {
+        "type": "cloze",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "blanks": {
+            "b1": {
+              "accepted": [
+                "נָתַתָּ"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "blanks": {
+          "b1": "נתת"
+        }
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "cloze: two blanks, proportional",
+      "item": {
+        "type": "cloze",
+        "points": 2,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "blanks": {
+            "b1": {
+              "accepted": [
+                "אֶתֵּן"
+              ]
+            },
+            "b2": {
+              "accepted": [
+                "נָתַתָּ"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "blanks": {
+          "b1": "אתן",
+          "b2": "נתנו"
+        }
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 1
+      }
+    },
+    {
+      "name": "choice: true/false",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "correct": [
+            "false"
+          ]
+        }
+      },
+      "response": {
+        "selected": [
+          "false"
+        ]
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "choice: single choice with two picks is wrong",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "correct": [
+            "a"
+          ]
+        }
+      },
+      "response": {
+        "selected": [
+          "a",
+          "b"
+        ]
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "choice: circle every dual, wrong pick subtracts",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "multi": true
+        },
+        "answer_key": {
+          "correct": [
+            "w1",
+            "w2",
+            "w3",
+            "w4"
+          ]
+        }
+      },
+      "response": {
+        "selected": [
+          "w1",
+          "w2",
+          "w9"
+        ]
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 0.25
+      }
+    },
+    {
+      "name": "choice: multi floors at zero",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "multi": true
+        },
+        "answer_key": {
+          "correct": [
+            "w1"
+          ]
+        }
+      },
+      "response": {
+        "selected": [
+          "w8",
+          "w9"
+        ]
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "choice: multi all or nothing",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "multi": true
+        },
+        "answer_key": {
+          "correct": [
+            "w1",
+            "w2"
+          ],
+          "credit": "all_or_nothing"
+        }
+      },
+      "response": {
+        "selected": [
+          "w2",
+          "w1"
+        ]
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "choice: nothing picked",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "correct": [
+            "a"
+          ]
+        }
+      },
+      "response": {
+        "selected": []
+      },
+      "want": {
+        "verdict": "unanswered",
+        "points": 0
+      }
+    },
+    {
+      "name": "choice: grading none",
+      "item": {
+        "type": "choice",
+        "points": 1,
+        "grading": "none",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "correct": [
+            "a"
+          ]
+        }
+      },
+      "response": {
+        "selected": [
+          "a"
+        ]
+      },
+      "want": {
+        "verdict": "ungraded",
+        "points": 0
+      }
+    },
+    {
+      "name": "match: three of four pairs",
+      "item": {
+        "type": "match",
+        "points": 4,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "pairs": {
+            "resh": "r",
+            "dalet": "d",
+            "kaf_sofit": "k",
+            "gimel": "g"
+          }
+        }
+      },
+      "response": {
+        "pairs": {
+          "resh": "r",
+          "dalet": "d",
+          "kaf_sofit": "k",
+          "gimel": "n"
+        }
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 3
+      }
+    },
+    {
+      "name": "grid: chart row graded on consonants",
+      "item": {
+        "type": "grid",
+        "points": 2,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "cells": {
+            "r1:ani": {
+              "accepted": [
+                "מָצָאתִי"
+              ]
+            },
+            "r1:ata": {
+              "accepted": [
+                "מָצָאתָ"
+              ]
+            },
+            "r1:at": {
+              "accepted": [
+                "מָצָאת"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "cells": {
+          "r1:ani": "מצאתי",
+          "r1:ata": "מצאת",
+          "r1:at": "מצאתי"
+        }
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 1.33
+      }
+    },
+    {
+      "name": "grid: metre scan with pattern",
+      "item": {
+        "type": "grid",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "cells": {
+            "b2": {
+              "language": "notation",
+              "pattern": "\\d+(\\+\\d+)*"
+            },
+            "b3": {
+              "language": "notation",
+              "pattern": "\\d+(\\+\\d+)*"
+            }
+          }
+        },
+        "answer_key": {
+          "cells": {
+            "b2": {
+              "accepted": [
+                "3+2"
+              ]
+            },
+            "b3": {
+              "accepted": [
+                "2+2+2"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "cells": {
+          "b2": "3 + 2",
+          "b3": "2,2,2"
+        }
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 0.5,
+        "parts": [
+          {
+            "key": "b2",
+            "correct": true
+          },
+          {
+            "key": "b3",
+            "correct": false,
+            "bad_format": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "select: find the participle (19.1)",
+      "item": {
+        "type": "select",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "max_selections": 1
+        },
+        "answer_key": {
+          "targets": [
+            {
+              "label": "",
+              "units": [
+                12
+              ]
+            }
+          ]
+        }
+      },
+      "response": {
+        "selections": [
+          {
+            "label": "",
+            "unit": 12
+          }
+        ]
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "select: selecting too much scores zero",
+      "item": {
+        "type": "select",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "max_selections": 1
+        },
+        "answer_key": {
+          "targets": [
+            {
+              "label": "",
+              "units": [
+                12
+              ]
+            }
+          ]
+        }
+      },
+      "response": {
+        "selections": [
+          {
+            "label": "",
+            "unit": 11
+          },
+          {
+            "label": "",
+            "unit": 12
+          }
+        ]
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0,
+        "reason": "too_many_selections"
+      }
+    },
+    {
+      "name": "select: phrase needs every word",
+      "item": {
+        "type": "select",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "targets": [
+            {
+              "label": "metaphor",
+              "units": [
+                40,
+                41
+              ]
+            }
+          ]
+        }
+      },
+      "response": {
+        "selections": [
+          {
+            "label": "metaphor",
+            "unit": 40
+          }
+        ]
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "select: right words, wrong label",
+      "item": {
+        "type": "select",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "targets": [
+            {
+              "label": "refrain",
+              "units": [
+                6
+              ]
+            }
+          ]
+        }
+      },
+      "response": {
+        "selections": [
+          {
+            "label": "metaphor",
+            "unit": 6
+          }
+        ]
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "select: two of three lines found",
+      "item": {
+        "type": "select",
+        "points": 3,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {
+          "targets": [
+            {
+              "label": "",
+              "units": [
+                1
+              ]
+            },
+            {
+              "label": "",
+              "units": [
+                3
+              ]
+            },
+            {
+              "label": "",
+              "units": [
+                7
+              ]
+            }
+          ]
+        }
+      },
+      "response": {
+        "selections": [
+          {
+            "label": "",
+            "unit": 3
+          },
+          {
+            "label": "",
+            "unit": 7
+          }
+        ]
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 2
+      }
+    },
+    {
+      "name": "task: both boxes ticked",
+      "item": {
+        "type": "task",
+        "points": 1,
+        "grading": "completion",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "boxes": 2
+        },
+        "answer_key": {}
+      },
+      "response": {
+        "checked": [
+          true,
+          true
+        ]
+      },
+      "want": {
+        "verdict": "complete",
+        "points": 1
+      }
+    },
+    {
+      "name": "task: one of two boxes",
+      "item": {
+        "type": "task",
+        "points": 1,
+        "grading": "completion",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "boxes": 2
+        },
+        "answer_key": {}
+      },
+      "response": {
+        "checked": [
+          true,
+          false
+        ]
+      },
+      "want": {
+        "verdict": "incomplete",
+        "points": 0
+      }
+    },
+    {
+      "name": "duration: real time",
+      "item": {
+        "type": "duration",
+        "points": 1,
+        "grading": "completion",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {}
+      },
+      "response": {
+        "minutes": 1,
+        "seconds": 30
+      },
+      "want": {
+        "verdict": "complete",
+        "points": 1
+      }
+    },
+    {
+      "name": "duration: zero time",
+      "item": {
+        "type": "duration",
+        "points": 1,
+        "grading": "completion",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {}
+      },
+      "response": {
+        "minutes": 0,
+        "seconds": 0
+      },
+      "want": {
+        "verdict": "incomplete",
+        "points": 0
+      }
+    },
+    {
+      "name": "duration: seconds over 59",
+      "item": {
+        "type": "duration",
+        "points": 1,
+        "grading": "completion",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {}
+      },
+      "response": {
+        "minutes": 1,
+        "seconds": 75
+      },
+      "want": {
+        "verdict": "incomplete",
+        "points": 0
+      }
+    },
+    {
+      "name": "print: done",
+      "item": {
+        "type": "print",
+        "points": 1,
+        "grading": "completion",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {}
+      },
+      "response": {
+        "done": true
+      },
+      "want": {
+        "verdict": "complete",
+        "points": 1
+      }
+    },
+    {
+      "name": "instruction: never graded",
+      "item": {
+        "type": "instruction",
+        "points": 0,
+        "grading": "none",
+        "language": "he",
+        "graded_marks": [],
+        "config": {},
+        "answer_key": {}
+      },
+      "response": null,
+      "want": {
+        "verdict": "ungraded",
+        "points": 0
+      }
+    }
+  ]
+}

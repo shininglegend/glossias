@@ -1,0 +1,256 @@
+{
+  "cases": [
+    {
+      "name": "he chart cell without vowels",
+      "lang": "he",
+      "graded": [],
+      "answer": "מצאת",
+      "accepted": [
+        "מָצָאתָ"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "he dialogue verb from 19.1",
+      "lang": "he",
+      "graded": [],
+      "answer": "הפקדתי",
+      "accepted": [
+        "הִפְקַ\u05ABדְתִּי"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "he second accepted answer",
+      "lang": "he",
+      "graded": [],
+      "answer": "את הארון",
+      "accepted": [
+        "הָאָרוֹן",
+        "אֶת־הָאָרוֹן"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 1,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "he final-letter slip",
+      "lang": "he",
+      "graded": [],
+      "answer": "שלומ",
+      "accepted": [
+        "שָׁלוֹם"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": 0,
+        "final_form_slip": true,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "he final letter mid-word slip",
+      "lang": "he",
+      "graded": [],
+      "answer": "םצאת",
+      "accepted": [
+        "מָצָאתָ"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": 0,
+        "final_form_slip": true,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "he word order differs: plain miss",
+      "lang": "he",
+      "graded": [],
+      "answer": "האשה והאיש אהבו בשר",
+      "accepted": [
+        "הָאִישׁ וְהָאִשָּׁה אָהֲבוּ בָּשָׂר"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": -1,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "he vowels graded and missing",
+      "lang": "he",
+      "graded": [
+        "vowels"
+      ],
+      "answer": "מצאת",
+      "accepted": [
+        "מָצָאתָ"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": [
+          "vowels"
+        ]
+      }
+    },
+    {
+      "name": "he empty answer",
+      "lang": "he",
+      "graded": [],
+      "answer": "",
+      "accepted": [
+        "מָצָא"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": -1,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "grc accents ungraded",
+      "lang": "grc",
+      "graded": [],
+      "answer": "λογος",
+      "accepted": [
+        "λόγος"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "grc accents and breathings graded, all right",
+      "lang": "grc",
+      "graded": [
+        "accents",
+        "breathings"
+      ],
+      "answer": "ἀρχή",
+      "accepted": [
+        "ἀρχή"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "grc accent slip",
+      "lang": "grc",
+      "graded": [
+        "accents",
+        "breathings"
+      ],
+      "answer": "λογος",
+      "accepted": [
+        "λόγος"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": [
+          "accents"
+        ]
+      }
+    },
+    {
+      "name": "grc breathing slip",
+      "lang": "grc",
+      "graded": [
+        "accents",
+        "breathings"
+      ],
+      "answer": "ἑν",
+      "accepted": [
+        "ἐν"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": [
+          "breathings"
+        ]
+      }
+    },
+    {
+      "name": "grc accent and breathing slips",
+      "lang": "grc",
+      "graded": [
+        "accents",
+        "breathings"
+      ],
+      "answer": "αρχη",
+      "accepted": [
+        "ἀρχή"
+      ],
+      "want": {
+        "correct": false,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": [
+          "accents",
+          "breathings"
+        ]
+      }
+    },
+    {
+      "name": "grc accent-only professor ignores breathings",
+      "lang": "grc",
+      "graded": [
+        "accents"
+      ],
+      "answer": "αρχή",
+      "accepted": [
+        "ἀρχή"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 0,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    },
+    {
+      "name": "en alias",
+      "lang": "en",
+      "graded": [],
+      "answer": "Alef",
+      "accepted": [
+        "aleph",
+        "alef"
+      ],
+      "want": {
+        "correct": true,
+        "matched_index": 1,
+        "final_form_slip": false,
+        "mark_slips": []
+      }
+    }
+  ]
+}

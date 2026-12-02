@@ -75,8 +75,9 @@ func (h *Handler) handleUpdateStory(w http.ResponseWriter, r *http.Request, stor
 		return
 	}
 
-	// Validate user permissions
-	if !models.IsUserCourseOrSuperAdmin(r.Context(), userID, int32(*story.Metadata.CourseID)) {
+	// The route already required admin rights over the story's current course;
+	// the body may move it, so the destination course is checked too.
+	if !canAssignStoryCourse(r, userID, story.Metadata.CourseID) {
 		http.Error(w, "Forbidden: not a course admin", http.StatusForbidden)
 		return
 	}

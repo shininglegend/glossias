@@ -117,8 +117,8 @@ func (h *Handler) handleCourseGet(w http.ResponseWriter, r *http.Request, course
 		return
 	}
 
-	// Check if user has access to this course
-	if !auth.HasReadPermission(r.Context(), userID, courseID) {
+	// Admin route: only admins of this course (or super admins), not enrolled students
+	if !auth.IsCourseOrSuperAdmin(r.Context(), userID, courseID) {
 		http.Error(w, "Access denied", http.StatusForbidden)
 		return
 	}

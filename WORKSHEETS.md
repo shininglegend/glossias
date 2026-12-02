@@ -56,7 +56,7 @@ These tasks can run in parallel where dependencies allow, in the same style as `
 
 - [x] **W1 — Schema, SQLC and models.** All tables in "Data model", queries, `sqlc generate`, model functions in the worksheet package, and seed data for the integration harness (`src/pkg/testdb/seed`). *Depends on: nothing.* *Complexity: 6/10 · ~16 files.*
 - [x] **W2 — Item type registry.** JSON Schemas for the eleven types' `config` and `answer_key`, plus the rich-text document format. They live in one shared directory and are validated in Go and TypeScript, with generated TS types. Fixtures for every type come from real workbook items. *Depends on: nothing.* *Complexity: 6/10 · ~28 files, mostly small schemas.*
-- [ ] **W3 — Normalizers and auto-graders.** Pure functions with no I/O: Hebrew and Greek normalization, graded-mark categories, final-form detection, set matching, numeric ranges, pattern validation, and per-type auto-graders. A Go version and a TS port are tested against one shared fixture file. *Depends on: nothing.* *Complexity: 6/10 · ~8 files. Small, but every grade flows through it.*
+- [x] **W3 — Normalizers and auto-graders.** Pure functions with no I/O: Hebrew and Greek normalization, graded-mark categories, final-form detection, set matching, numeric ranges, pattern validation, and per-type auto-graders. A Go version and a TS port are tested against one shared fixture file. *Depends on: nothing.* *Complexity: 6/10 · ~8 files. Small, but every grade flows through it.*
 - [ ] **W4 — Student API.** List a course's worksheets, fetch one with keys withheld, autosave a response, check an item, submit a worksheet, and read results. Covers course and section access, the shared paywall check, query budgets, and integration-baseline entries. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~12 files.*
 - [ ] **W5 — Student UI.** A renderer for each type, a rich-text renderer with bidi isolation, inputs that follow the language's direction, embedded audio and video players, a sticky shared stimulus, the passage view that `select` items act on, autosave, both feedback modes, a story link panel, and a phone layout. *Depends on: W2, W4.* *Complexity: 8/10 · ~24 files.*
 - [ ] **W6 — AI grading tier.** Generalize `src/pkg/models/ai_grading.go` to worksheet items. Adds versioned prompts, a grading log, a verdict cache, fail-open behavior on the existing `ai_grading` alert key, and routing to the teacher queue. *Depends on: W1, W3.* *Complexity: 7/10 · ~8 files.*
@@ -414,7 +414,7 @@ Each language pack has one normalizer, written in Go with a TypeScript port, bot
 5. Remove punctuation: Greek question mark (U+037E), ano teleia (U+0387, U+00B7), and Latin punctuation.
 6. Collapse whitespace, trim, and recompose with NFC before storing.
 
-English and transliteration answers are lower-cased and trimmed, punctuation is removed, and aliases are applied. Transliteration accepts the alternates that dagesh creates (b/v, p/f, k/kh). Numbers are parsed and checked against the key's range.
+English and transliteration answers are lower-cased and trimmed, diacritics and punctuation are removed (ḥet matches het), and aliases are applied. The alternates that dagesh creates (b/v, p/f, k/kh) are written as aliases in the key, not guessed. Notation answers such as "3+2" ignore case and all whitespace. Numbers accept only plain decimal syntax, ignore thousands commas, and are checked against the key's range.
 
 ### Pipeline
 
@@ -425,6 +425,28 @@ English and transliteration answers are lower-cased and trimmed, punctuation is 
 5. **Override and learning.** A teacher verdict always wins and is stored next to the automatic ones. Accepting an answer can add it to `accepted`, which re-grades everyone who gave it.
 
 The AI tier reuses the Produce grading client in `src/pkg/models/ai_grading.go`. That means the same SDK client and model setting, versioned prompts in a table like `produce_grading_prompts`, and a log like `produce_grading_log` with token counts. It is fail-open on the `ai_grading` alert key. During an outage answers wait as "pending" for the teacher rather than failing the student.
+
+### Grader contract
+
+W3 is built: Go in `src/pkg/worksheets/grading`, TypeScript in `frontend/app/lib/worksheets/grading`. Both run the shared fixtures in `src/pkg/worksheets/grading/testdata/`. The server's Go grader is the authority for recorded scores. The TypeScript port powers the editor's "try an answer" and instant feedback.
+
+`Grade(item, response)` reads only the fields below and ignores everything else, so W2's schemas can add fields freely but must keep these names and shapes. The caller passes the worksheet's target language and the resolved graded marks (`EffectiveGradedMarks`). For a chart-backed `grid`, the caller expands the chart's rows into `config.cells` and `answer_key.cells` first. Part ids (blank, cell, pair and option ids) should be ASCII so both ports sort them the same way.
+
+| Type | Config fields read | Answer key fields read | Response shape |
+|---|---|---|---|
+| `response` | `language` (`target`, `en`, `translit`, `notation`, `number`), `answer_shape` (`single` or `set`) | `accepted[]`, `aliases[]`, `range {min, max}`; for sets `targets[][]` (alternatives per target), `need`, `credit` | `{"text": "…"}` or, for sets, `{"items": ["…"]}` |
+| `cloze` | `language` | `blanks {id: {accepted[]}}`, `credit` | `{"blanks": {id: "…"}}` |
+| `choice` | `multi` | `correct[]` (option ids), `credit` | `{"selected": [id]}` |
+| `match` | none | `pairs {left_id: right_id}`, `credit` | `{"pairs": {left_id: right_id}}` |
+| `grid` | `language`, `cells {id: {language, pattern}}` | `cells {id: {accepted[]}}`, `credit` | `{"cells": {id: "…"}}` |
+| `select` | `max_selections` | `targets [{label, units[]}]`, `need`, `credit` | `{"selections": [{"label": "…", "unit": n}]}` |
+| `task` | `boxes` | none | `{"checked": [true, false]}` |
+| `duration` | none | none | `{"minutes": n, "seconds": n}` |
+| `print` | none | none | `{"done": true}` |
+| `instruction` | none | none | none |
+| `group` | graded with `GradeGroup(scoring, k, points, childResults)` after its children | | |
+
+`credit` is `proportional` (the default) or `all_or_nothing`. `need` of 0 means all targets. A result carries a verdict (`correct`, `partial`, `incorrect`, `needs_ai`, `needs_teacher`, `complete`, `incomplete`, `unanswered`, `ungraded`), points, and per-part results with `final_form_slip`, `mark_slips` and `bad_format`, which the student UI turns into feedback. A cell's input `pattern` is checked against the normalized value and must use syntax that RE2 and JavaScript read the same way.
 
 ### Points and feedback
 

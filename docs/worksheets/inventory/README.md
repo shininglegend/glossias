@@ -11,6 +11,6 @@ A page-by-page catalogue of the 2022 Hebrew workbook, made to design the workshe
 | `inventory_E.md` | Workbook appendix: verb charts and grammar notes (PDF pages 66–117) |
 | `starting_taxonomy.md` | The type codes T01–T15 each file started from |
 
-Each file was written independently from the same starting taxonomy. Codes T01–T15 mean the same thing everywhere. Codes from T16 up were invented per file and clash: T16 is "classify" in A, "choose text for picture" in B and "dialogue verb cloze" in C. Match those by name, not number. `WORKSHEETS.md` maps every one of them to the eleven item types under "Coverage by item type".
+Each file was written independently from the same starting taxonomy. Codes T01–T15 mean the same thing everywhere. Codes from T16 up were invented per file and clash: T16 is "classify" in A, "choose text for picture" in B and "dialogue verb cloze" in C. Match those by name, not number. `WORKSHEETS.md` maps every one of them to the ten item types under "Coverage by item type".
 
 Page numbers are PDF page numbers, not printed page numbers. Hebrew prompts are summarized in English; item counts are careful but approximate, and the importer's own counts should be treated as authoritative once it runs.

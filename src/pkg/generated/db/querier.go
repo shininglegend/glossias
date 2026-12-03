@@ -173,6 +173,7 @@ type Querier interface {
 	DeleteWorksheetTemplate(ctx context.Context, templateID int32) error
 	DetachCourseSection(ctx context.Context, arg DetachCourseSectionParams) error
 	EnsureWorksheetScore(ctx context.Context, arg EnsureWorksheetScoreParams) error
+	EnsureWorksheetScores(ctx context.Context, arg EnsureWorksheetScoresParams) error
 	ExpireEntitlementsByPaymentIntent(ctx context.Context, stripePaymentIntentID pgtype.Text) (int64, error)
 	// FindExistingFootnotes: footnotes match on line and text only.
 	FindExistingFootnotes(ctx context.Context, arg FindExistingFootnotesParams) ([]int32, error)
@@ -429,6 +430,7 @@ type Querier interface {
 	InsertWorksheetGradingLog(ctx context.Context, arg InsertWorksheetGradingLogParams) (WorksheetGradingLog, error)
 	InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWorksheetGradingPromptParams) (WorksheetGradingPrompt, error)
 	InsertWorksheetLegendDefaults(ctx context.Context, arg InsertWorksheetLegendDefaultsParams) ([]WorksheetLegend, error)
+	InsertWorksheetReviewEvents(ctx context.Context, arg InsertWorksheetReviewEventsParams) error
 	IsUserAdminOfLinkedStory(ctx context.Context, arg IsUserAdminOfLinkedStoryParams) (bool, error)
 	IsUserEnrolledInCourse(ctx context.Context, arg IsUserEnrolledInCourseParams) (bool, error)
 	ItemHasResponses(ctx context.Context, itemID int32) (bool, error)
@@ -447,6 +449,9 @@ type Querier interface {
 	ListCoursesForStory(ctx context.Context, storyID int32) ([]ListCoursesForStoryRow, error)
 	ListGrammarPoints(ctx context.Context) ([]GrammarPoint, error)
 	ListLatestEntitlementsForCourseUsers(ctx context.Context, arg ListLatestEntitlementsForCourseUsersParams) ([]ListLatestEntitlementsForCourseUsersRow, error)
+	// One read of the class queue: pending answers grouped later by item, with
+	// the question and key the teacher needs in order to grade them.
+	ListPendingTeacherQueue(ctx context.Context, worksheetID int32) ([]ListPendingTeacherQueueRow, error)
 	ListPendingTeacherResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error)
 	ListPendingTeacherResponsesByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetResponse, error)
 	ListProduceGradingPrompts(ctx context.Context) ([]ProduceGradingPrompt, error)
@@ -476,9 +481,11 @@ type Querier interface {
 	ListWorksheetMediaByCourse(ctx context.Context, courseID int32) ([]WorksheetMedium, error)
 	ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error)
 	ListWorksheetPassagesForWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetPassage, error)
+	ListWorksheetResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error)
 	// Read inside the score lock so totals include every committed grade.
 	ListWorksheetResponsesForScore(ctx context.Context, arg ListWorksheetResponsesForScoreParams) ([]WorksheetResponse, error)
 	ListWorksheetResponsesForUser(ctx context.Context, arg ListWorksheetResponsesForUserParams) ([]WorksheetResponse, error)
+	ListWorksheetResponsesForUsers(ctx context.Context, arg ListWorksheetResponsesForUsersParams) ([]WorksheetResponse, error)
 	ListWorksheetRevisions(ctx context.Context, arg ListWorksheetRevisionsParams) ([]WorksheetRevision, error)
 	ListWorksheetScoresByCourse(ctx context.Context, courseID int32) ([]ListWorksheetScoresByCourseRow, error)
 	ListWorksheetScoresByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetScore, error)
@@ -490,6 +497,7 @@ type Querier interface {
 	ListWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
 	LockWorksheet(ctx context.Context, worksheetID int32) (int32, error)
 	LockWorksheetChart(ctx context.Context, chartID int32) (int32, error)
+	LockWorksheetScoresForUsers(ctx context.Context, arg LockWorksheetScoresForUsersParams) ([]WorksheetScore, error)
 	// MarkProduceGradingFailed stamps graded_at with no score so the student page
 	// can tell "grading failed" from "still waiting".
 	MarkProduceGradingFailed(ctx context.Context, id int32) error
@@ -531,6 +539,8 @@ type Querier interface {
 	SetActiveProduceGradingPrompt(ctx context.Context, arg SetActiveProduceGradingPromptParams) error
 	SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetActiveWorksheetGradingPromptParams) error
 	SetUserStripeCustomerID(ctx context.Context, arg SetUserStripeCustomerIDParams) error
+	// Teacher verdicts and regrades. checks_used stays put: this is not a student check.
+	SetWorksheetResponseVerdicts(ctx context.Context, arg SetWorksheetResponseVerdictsParams) error
 	SetWorksheetStory(ctx context.Context, arg SetWorksheetStoryParams) (SetWorksheetStoryRow, error)
 	SettleStoryAttemptsAfter(ctx context.Context, arg SettleStoryAttemptsAfterParams) error
 	// Applies an AI outcome only while the answer is still waiting on the AI
@@ -597,6 +607,7 @@ type Querier interface {
 	UpsertWorksheetResponse(ctx context.Context, arg UpsertWorksheetResponseParams) (WorksheetResponse, error)
 	UpsertWorksheetResponses(ctx context.Context, arg UpsertWorksheetResponsesParams) ([]WorksheetResponse, error)
 	UpsertWorksheetScore(ctx context.Context, arg UpsertWorksheetScoreParams) (WorksheetScore, error)
+	UpsertWorksheetScores(ctx context.Context, arg UpsertWorksheetScoresParams) error
 	UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWorksheetSectionDatesParams) (WorksheetSectionDate, error)
 	WorksheetHasAnswers(ctx context.Context, worksheetID int32) (pgtype.Bool, error)
 	WorksheetStoryInCourse(ctx context.Context, arg WorksheetStoryInCourseParams) (bool, error)

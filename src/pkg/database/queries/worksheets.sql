@@ -381,6 +381,93 @@ SELECT * FROM worksheet_responses
 WHERE state = 'pending_teacher' AND worksheet_id = $1
 ORDER BY item_id, updated_at, user_id;
 
+-- name: ListPendingTeacherQueue :many
+-- One read of the class queue: pending answers grouped later by item, with
+-- the question and key the teacher needs in order to grade them.
+SELECT r.user_id, r.item_id, r.part_key, r.value, r.feedback, r.ai_confidence, r.updated_at,
+       i.position, i.type, i.points, i.grading, i.config, i.answer_key
+FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id AND i.deleted_at IS NULL
+WHERE r.worksheet_id = $1 AND r.state = 'pending_teacher'
+ORDER BY i.position, i.item_id, r.updated_at, r.user_id, r.part_key;
+
+-- name: ListWorksheetResponsesByItem :many
+SELECT * FROM worksheet_responses
+WHERE item_id = $1
+ORDER BY user_id, part_key;
+
+-- name: ListWorksheetResponsesForUsers :many
+SELECT r.* FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id AND i.deleted_at IS NULL
+WHERE r.worksheet_id = @worksheet_id AND r.user_id = ANY(@user_ids::text[])
+ORDER BY r.user_id, r.item_id, r.part_key;
+
+-- name: SetWorksheetResponseVerdicts :exec
+-- Teacher verdicts and regrades. checks_used stays put: this is not a student check.
+UPDATE worksheet_responses AS r SET
+    state = p.state,
+    verdict_source = NULLIF(p.verdict_source, ''),
+    feedback = NULLIF(p.feedback, ''),
+    points_awarded = NULLIF(p.points, '')::numeric,
+    graded_at = now(),
+    updated_at = now()
+FROM (
+    SELECT unnest(@user_ids::text[]) AS user_id,
+           unnest(@part_keys::text[]) AS part_key,
+           unnest(@states::text[]) AS state,
+           unnest(@verdict_sources::text[]) AS verdict_source,
+           unnest(@feedbacks::text[]) AS feedback,
+           unnest(@points::text[]) AS points
+) AS p
+WHERE r.worksheet_id = @worksheet_id
+  AND r.item_id = @item_id
+  AND r.user_id = p.user_id
+  AND r.part_key = p.part_key;
+
+-- name: EnsureWorksheetScores :exec
+INSERT INTO worksheet_scores (user_id, worksheet_id, status, points, max_points, pending_count)
+SELECT u, @worksheet_id, 'in_progress', 0, 0, 0
+FROM unnest(@user_ids::text[]) AS u
+ON CONFLICT (user_id, worksheet_id) DO NOTHING;
+
+-- name: LockWorksheetScoresForUsers :many
+SELECT * FROM worksheet_scores
+WHERE worksheet_id = @worksheet_id AND user_id = ANY(@user_ids::text[])
+FOR UPDATE;
+
+-- name: UpsertWorksheetScores :exec
+INSERT INTO worksheet_scores (
+    user_id, worksheet_id, status, points, max_points, pending_count, submitted_at
+)
+SELECT u.user_id, @worksheet_id, u.status, u.points::numeric, u.max_points::numeric,
+       u.pending::int, NULLIF(u.submitted_at, '')::timestamptz
+FROM (
+    SELECT unnest(@user_ids::text[]) AS user_id,
+           unnest(@statuses::text[]) AS status,
+           unnest(@points::text[]) AS points,
+           unnest(@max_points::text[]) AS max_points,
+           unnest(@pendings::text[]) AS pending,
+           unnest(@submitted_ats::text[]) AS submitted_at
+) AS u
+ON CONFLICT (user_id, worksheet_id) DO UPDATE SET
+    status = EXCLUDED.status,
+    points = EXCLUDED.points,
+    max_points = EXCLUDED.max_points,
+    pending_count = EXCLUDED.pending_count,
+    submitted_at = EXCLUDED.submitted_at,
+    updated_at = now();
+
+-- name: InsertWorksheetReviewEvents :exec
+INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
+SELECT e.user_id, @worksheet_id, @item_id, NULLIF(e.part_key, ''), e.event,
+       CAST(NULLIF(e.value, '') AS jsonb), NULLIF(@actor_id::text, '')
+FROM (
+    SELECT unnest(@user_ids::text[]) AS user_id,
+           unnest(@part_keys::text[]) AS part_key,
+           unnest(@events::text[]) AS event,
+           unnest(@values::text[]) AS value
+) AS e;
+
 -- name: UpsertWorksheetChartCell :one
 INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
 VALUES ($1, $2, $3, $4, $5, $6)

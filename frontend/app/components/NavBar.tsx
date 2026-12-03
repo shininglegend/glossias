@@ -74,6 +74,7 @@ export default function NavBar() {
             )}
             <NavItem to="/admin/users">Users</NavItem>
             <NavItem to="/admin/stories/add">Add Story</NavItem>
+            <NavItem to="/admin/worksheets/library">Libraries</NavItem>
             {isUserAdminOfCourses(userInfo) && (
               <NavItem to="/admin/performance">Student Performance</NavItem>
             )}

@@ -28,7 +28,7 @@ func CreateMedia(ctx context.Context, in Media) (Media, error) {
 		StoryID:  pgInt(in.StoryID),
 	})
 	if err != nil {
-		return Media{}, err
+		return Media{}, writeErr(err)
 	}
 	return toMedia(row), nil
 }
@@ -82,7 +82,7 @@ func UpdateMedia(ctx context.Context, in Media) (Media, error) {
 		StoryID:  pgInt(in.StoryID),
 	})
 	if err != nil {
-		return Media{}, dbErr(err)
+		return Media{}, writeErr(dbErr(err))
 	}
 	return toMedia(row), nil
 }
@@ -103,15 +103,21 @@ func CreatePassage(ctx context.Context, in Passage) (Passage, error) {
 	if err := validatePassage(in); err != nil {
 		return Passage{}, err
 	}
+	if in.Numbering == "" {
+		in.Numbering = NumberingDigit
+	}
 	row, err := queries.CreateWorksheetPassage(ctx, db.CreateWorksheetPassageParams{
-		CourseID:     int32(in.CourseID),
-		Name:         in.Name,
-		StoryID:      pgInt(in.StoryID),
-		LanguageCode: in.LanguageCode,
-		Lines:        jsonOrNull(in.Lines),
+		CourseID:         int32(in.CourseID),
+		Name:             in.Name,
+		StoryID:          pgInt(in.StoryID),
+		LanguageCode:     in.LanguageCode,
+		Numbering:        in.Numbering,
+		ShowVowels:       in.ShowVowels,
+		ShowCantillation: in.ShowCantillation,
+		Lines:            jsonOrNull(in.Lines),
 	})
 	if err != nil {
-		return Passage{}, err
+		return Passage{}, writeErr(err)
 	}
 	return toPassage(row), nil
 }
@@ -163,15 +169,21 @@ func UpdatePassage(ctx context.Context, in Passage) (Passage, error) {
 	if err := validatePassage(in); err != nil {
 		return Passage{}, err
 	}
+	if in.Numbering == "" {
+		in.Numbering = NumberingDigit
+	}
 	row, err := queries.UpdateWorksheetPassage(ctx, db.UpdateWorksheetPassageParams{
-		PassageID:    int32(in.ID),
-		Name:         in.Name,
-		StoryID:      pgInt(in.StoryID),
-		LanguageCode: in.LanguageCode,
-		Lines:        jsonOrNull(in.Lines),
+		PassageID:        int32(in.ID),
+		Name:             in.Name,
+		StoryID:          pgInt(in.StoryID),
+		LanguageCode:     in.LanguageCode,
+		Numbering:        in.Numbering,
+		ShowVowels:       in.ShowVowels,
+		ShowCantillation: in.ShowCantillation,
+		Lines:            jsonOrNull(in.Lines),
 	})
 	if err != nil {
-		return Passage{}, dbErr(err)
+		return Passage{}, writeErr(dbErr(err))
 	}
 	return toPassage(row), nil
 }
@@ -190,6 +202,12 @@ func validatePassage(in Passage) error {
 	}
 	if _, ok := languages[in.LanguageCode]; !ok {
 		return fmt.Errorf("%w: language %q", ErrInvalid, in.LanguageCode)
+	}
+	if in.Numbering == "" {
+		in.Numbering = NumberingDigit
+	}
+	if err := oneOf(numberingKinds, in.Numbering, "numbering"); err != nil {
+		return err
 	}
 	return allowJSON(in.Lines, "passage lines")
 }

@@ -27,6 +27,12 @@ var mediaKinds = map[string]struct{}{
 
 var languages = map[string]struct{}{LangHebrew: {}, LangGreek: {}}
 
+var numberingKinds = map[string]struct{}{NumberingDigit: {}, NumberingHebrew: {}}
+
+var legendKinds = map[string]struct{}{
+	LegendCharacter: {}, LegendSymbol: {}, LegendPersonCue: {},
+}
+
 var statuses = map[string]struct{}{StatusDraft: {}, StatusPublished: {}}
 
 var templateKinds = map[string]struct{}{"worksheet": {}, "item": {}}

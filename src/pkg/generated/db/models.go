@@ -506,6 +506,16 @@ type WorksheetItem struct {
 	DeletedAt     pgtype.Timestamptz `json:"deleted_at"`
 }
 
+type WorksheetLegend struct {
+	LegendID int32       `json:"legend_id"`
+	CourseID int32       `json:"course_id"`
+	Name     string      `json:"name"`
+	Kind     string      `json:"kind"`
+	Label    string      `json:"label"`
+	MediaID  pgtype.Int4 `json:"media_id"`
+	Position int32       `json:"position"`
+}
+
 type WorksheetMedium struct {
 	MediaID  int32       `json:"media_id"`
 	CourseID int32       `json:"course_id"`
@@ -518,12 +528,15 @@ type WorksheetMedium struct {
 }
 
 type WorksheetPassage struct {
-	PassageID    int32       `json:"passage_id"`
-	CourseID     int32       `json:"course_id"`
-	Name         string      `json:"name"`
-	StoryID      pgtype.Int4 `json:"story_id"`
-	Lines        []byte      `json:"lines"`
-	LanguageCode string      `json:"language_code"`
+	PassageID        int32       `json:"passage_id"`
+	CourseID         int32       `json:"course_id"`
+	Name             string      `json:"name"`
+	StoryID          pgtype.Int4 `json:"story_id"`
+	Lines            []byte      `json:"lines"`
+	LanguageCode     string      `json:"language_code"`
+	Numbering        string      `json:"numbering"`
+	ShowVowels       bool        `json:"show_vowels"`
+	ShowCantillation bool        `json:"show_cantillation"`
 }
 
 type WorksheetResponse struct {

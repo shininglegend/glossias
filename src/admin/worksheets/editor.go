@@ -24,6 +24,10 @@ func (h *Handler) registerEditorRoutes(r *mux.Router) {
 	r.HandleFunc("/worksheets/{id:[0-9]+}/publish", h.publishEditor).Methods(http.MethodPost)
 	r.HandleFunc("/worksheets/{id:[0-9]+}/revisions", h.editorRevisions).Methods(http.MethodGet)
 	r.HandleFunc("/worksheets/{id:[0-9]+}/revisions/{revisionId:[0-9]+}/restore", h.restoreEditor).Methods(http.MethodPost)
+	r.HandleFunc("/worksheets/{id:[0-9]+}/items/{itemId:[0-9]+}/try", h.tryAnswer).Methods(http.MethodPost)
+	r.HandleFunc("/worksheets/{id:[0-9]+}/items/{itemId:[0-9]+}/suggest", h.suggestAnswers).Methods(http.MethodPost)
+	r.HandleFunc("/courses/{id:[0-9]+}/item-templates", h.itemTemplates).Methods(http.MethodGet)
+	r.HandleFunc("/courses/{id:[0-9]+}/item-templates", h.saveItemTemplate).Methods(http.MethodPost)
 }
 
 func (h *Handler) listEditorSheets(w http.ResponseWriter, r *http.Request) {

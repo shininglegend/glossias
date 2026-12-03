@@ -113,7 +113,7 @@ export function useWorksheetEditorApi() {
           grading: item.grading,
           config: item.config,
           answerKey: item.answerKey,
-          gradedMarks: item.gradedMarks ?? [],
+          gradedMarks: item.gradedMarks ?? null,
           passageId: item.passageId,
           reviewFlags: item.reviewFlags ?? [],
           position: item.position,
@@ -158,5 +158,40 @@ export function useWorksheetEditorApi() {
           body: JSON.stringify({ version }),
         },
       ),
+    tryAnswer: (worksheetId: number, itemId: number, value: unknown) =>
+      send<{ verdict: string; feedback?: string; points: number }>(
+        `/worksheets/${worksheetId}/items/${itemId}/try`,
+        { method: "POST", body: JSON.stringify({ value }) },
+      ),
+    suggestAnswers: (worksheetId: number, itemId: number) =>
+      send<{ answers: string[]; pictureFacts?: string; unavailable?: boolean }>(
+        `/worksheets/${worksheetId}/items/${itemId}/suggest`,
+        { method: "POST", body: "{}" },
+      ),
+    itemTemplates: async (courseId: number) => {
+      const data = await send<{
+        templates: { id: number; name: string; body: unknown }[];
+      }>(`/courses/${courseId}/item-templates`);
+      return data.templates.map((row) => ({
+        id: row.id,
+        name: row.name,
+        body:
+          typeof row.body === "string" ? row.body : JSON.stringify(row.body),
+      }));
+    },
+    saveItemTemplate: async (courseId: number, name: string, body: unknown) => {
+      const saved = await send<{ id: number; name: string; body: unknown }>(
+        `/courses/${courseId}/item-templates`,
+        { method: "POST", body: JSON.stringify({ name, body }) },
+      );
+      return {
+        id: saved.id,
+        name: saved.name,
+        body:
+          typeof saved.body === "string"
+            ? saved.body
+            : JSON.stringify(saved.body),
+      };
+    },
   };
 }

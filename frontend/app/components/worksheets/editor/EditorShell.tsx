@@ -33,6 +33,7 @@ import {
   type EditorDoc,
 } from "~/services/worksheetEditorApi";
 import { ItemBody } from "../ItemBody";
+import { ItemInspector } from "./ItemInspector";
 import type { StudentItem } from "~/types/worksheetStudent";
 
 type Mode = "edit" | "preview" | "try";
@@ -415,6 +416,7 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
             (selectedItem ? (
               <ItemInspector
                 item={selectedItem}
+                sheet={doc.worksheet}
                 onChange={(patch) => patchItem(selectedItem.id, patch)}
                 onDelete={() => void remove(selectedItem.id)}
               />
@@ -752,54 +754,6 @@ function SheetInspector({
           </label>
         ))}
       </fieldset>
-    </div>
-  );
-}
-
-function ItemInspector({
-  item,
-  onChange,
-  onDelete,
-}: {
-  item: EditorItem;
-  onChange: (patch: Partial<EditorItem>) => void;
-  onDelete: () => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3 text-sm">
-      <div>
-        <Label htmlFor="item-type">Type</Label>
-        <Input id="item-type" value={item.type} readOnly />
-      </div>
-      <div>
-        <Label htmlFor="item-points">Points</Label>
-        <Input
-          id="item-points"
-          type="number"
-          value={item.points}
-          onChange={(event) => onChange({ points: Number(event.target.value) })}
-        />
-      </div>
-      <div>
-        <Label htmlFor="item-grading">Grading</Label>
-        <select
-          id="item-grading"
-          className="w-full rounded-md border border-slate-300 px-2 py-1"
-          value={item.grading}
-          onChange={(event) => onChange({ grading: event.target.value })}
-        >
-          {["auto", "auto_then_ai", "ai", "teacher", "completion", "none"].map(
-            (mode) => (
-              <option key={mode} value={mode}>
-                {mode}
-              </option>
-            ),
-          )}
-        </select>
-      </div>
-      <Button type="button" size="sm" variant="danger" onClick={onDelete}>
-        Delete
-      </Button>
     </div>
   );
 }

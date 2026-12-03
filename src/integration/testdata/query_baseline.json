@@ -27,6 +27,18 @@
     "queries": 10,
     "status": 409
   },
+  "admin-write/worksheet-import/student-denied/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-import/student-denied/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-import/super-admin/cold": {
+    "queries": 7,
+    "status": 201
+  },
   "admin/annotations-line/course-admin/cold": {
     "queries": 8,
     "status": 200

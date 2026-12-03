@@ -4,6 +4,25 @@ import { describe, expect, it, vi } from "vitest";
 import type { EditorItem, EditorSheet } from "~/lib/worksheets/editor";
 import { ItemInspector } from "./ItemInspector";
 
+vi.mock("~/services/worksheetLibraryApi", () => ({
+  useWorksheetLibraryApi: () => ({
+    uploadFile: async () => ({
+      id: 1,
+      courseId: 3,
+      name: "clip",
+      kind: "audio",
+      missing: false,
+    }),
+    createMedia: async () => ({
+      id: 1,
+      courseId: 3,
+      name: "clip",
+      kind: "link",
+      missing: false,
+    }),
+  }),
+}));
+
 vi.mock("~/services/worksheetEditorApi", () => ({
   useWorksheetEditorApi: () => ({
     itemTemplates: async () => [{ id: -3, name: "Speed-read", body: "{}" }],

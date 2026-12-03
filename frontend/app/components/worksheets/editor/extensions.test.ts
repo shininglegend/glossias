@@ -1,7 +1,7 @@
 import { Editor } from "@tiptap/core";
 import { describe, expect, it } from "vitest";
 import type { RichDoc } from "~/lib/worksheets/student/richText";
-import { editorToDoc } from "~/lib/worksheets/richtext/convert";
+import { docToEditor, editorToDoc } from "~/lib/worksheets/richtext/convert";
 import { buildExtensions } from "./extensions";
 
 const fixture: RichDoc = {
@@ -46,6 +46,30 @@ describe("rich text extensions", () => {
     expect(html).toContain('lang="he"');
     expect(html).toContain('dir="ltr"');
     expect(html).toContain("unicode-bidi: isolate");
+    editor.destroy();
+  });
+
+  it("keeps picture marks on the media node", () => {
+    const doc: RichDoc = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "media",
+              kind: "image",
+              media_id: 4,
+              alt: "picture",
+              overlays: [{ id: "c1", kind: "circle", x: 0.2, y: 0.3, r: 0.08 }],
+            },
+          ],
+        },
+      ],
+    };
+    const editor = new Editor({ extensions: buildExtensions("he") });
+    editor.commands.setContent(docToEditor(doc), true);
+    expect(editorToDoc(editor.getJSON())).toEqual(doc);
     editor.destroy();
   });
 });

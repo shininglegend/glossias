@@ -22,6 +22,16 @@ export type RichInline =
       alt?: string;
       start_seconds?: number;
       end_seconds?: number;
+      overlays?: {
+        id: string;
+        kind: "circle" | "arrow" | "negation" | "person_cue";
+        x: number;
+        y: number;
+        x2?: number;
+        y2?: number;
+        r?: number;
+        cue?: string;
+      }[];
     }
   | { type: "person_cue"; cue: string }
   | { type: "legend"; name: string }

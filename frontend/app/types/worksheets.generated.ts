@@ -117,6 +117,30 @@ export namespace ChartDefinition {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -267,6 +291,30 @@ export namespace ChoiceConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -387,6 +435,30 @@ export namespace ClozeConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -485,6 +557,30 @@ export namespace DurationConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -639,6 +735,30 @@ export namespace GridConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -765,6 +885,30 @@ export namespace GroupConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -861,6 +1005,30 @@ export namespace InstructionConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -1060,6 +1228,30 @@ export namespace MatchConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -1169,6 +1361,30 @@ export namespace PrintConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -1306,6 +1522,30 @@ export namespace ResponseConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -1408,6 +1648,20 @@ export namespace Richtext {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?: Cue;
   }
   export interface PersonCue {
     type: "person_cue";
@@ -1530,6 +1784,30 @@ export namespace SelectConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";
@@ -1644,6 +1922,30 @@ export namespace TaskConfig {
     alt?: string;
     start_seconds?: number;
     end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface PersonCue {
     type: "person_cue";

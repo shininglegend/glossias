@@ -14,6 +14,7 @@ import {
 } from "~/lib/worksheets/itemForms";
 import { asDoc, type RichDoc } from "~/lib/worksheets/student/richText";
 import { useWorksheetEditorApi } from "~/services/worksheetEditorApi";
+import { MediaTools } from "./MediaTools";
 import { RichTextEditor } from "./RichTextEditor";
 
 const gradingModes = [
@@ -275,6 +276,11 @@ export function ItemInspector({
         </Button>
       </div>
 
+      <MediaTools
+        item={item}
+        courseId={sheet.courseId}
+        onConfig={(config) => onChange({ config })}
+      />
       <Button type="button" size="sm" variant="danger" onClick={onDelete}>
         Delete
       </Button>

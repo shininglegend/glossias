@@ -5,6 +5,8 @@
 import type { JSONContent } from "@tiptap/core";
 import type { RichDoc, RichInline, RichLang } from "../student/richText";
 
+type MediaNode = Extract<RichInline, { type: "media" }>;
+
 export function emptyDoc(): RichDoc {
   return { type: "doc", content: [{ type: "paragraph", content: [] }] };
 }
@@ -76,7 +78,7 @@ function editorToInline(node: JSONContent): RichInline | null {
     case "media": {
       const kind = attrs.kind;
       if (kind !== "image" && kind !== "audio" && kind !== "video") return null;
-      const media: RichInline = { type: "media", kind };
+      const media: MediaNode = { type: "media", kind };
       const id = numberAttr(attrs.media_id);
       if (id) media.media_id = id;
       if (stringAttr(attrs.url)) media.url = String(attrs.url);
@@ -85,6 +87,8 @@ function editorToInline(node: JSONContent): RichInline | null {
       const end = numberAttr(attrs.end_seconds, true);
       if (start !== undefined) media.start_seconds = start;
       if (end !== undefined) media.end_seconds = end;
+      const overlays = overlayAttr(attrs.overlays);
+      if (overlays) media.overlays = overlays;
       return media;
     }
     case "person_cue":
@@ -135,6 +139,11 @@ function definedAttrs(attrs: object): Record<string, unknown> {
     if (value !== undefined) out[key] = value;
   }
   return out;
+}
+
+function overlayAttr(value: unknown): MediaNode["overlays"] {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  return value as MediaNode["overlays"];
 }
 
 function stringAttr(value: unknown): boolean {

@@ -39,6 +39,7 @@ export function buildExtensions(languageCode: string) {
         alt: "",
         start_seconds: null,
         end_seconds: null,
+        overlays: null,
       },
       (attrs) => text(attrs.alt) || text(attrs.kind) || "media",
     ),

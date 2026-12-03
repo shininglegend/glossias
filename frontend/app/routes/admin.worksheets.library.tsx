@@ -172,7 +172,9 @@ function MediaPanel({
 }) {
   const api = useWorksheetLibraryApi();
   const fileRef = React.useRef<HTMLInputElement>(null);
+  const recorder = React.useRef<MediaRecorder | null>(null);
   const [dragOver, setDragOver] = React.useState(false);
+  const [recording, setRecording] = React.useState(false);
   const [name, setName] = React.useState("");
   const [kind, setKind] = React.useState<string>("audio");
   const [url, setUrl] = React.useState("");
@@ -224,6 +226,40 @@ function MediaPanel({
     });
   }
 
+  async function toggleRecording() {
+    if (recorder.current && recording) {
+      recorder.current.stop();
+      setRecording(false);
+      return;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported("audio/webm")
+      ? "audio/webm"
+      : "";
+    const rec = mime
+      ? new MediaRecorder(stream, { mimeType: mime })
+      : new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    rec.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    };
+    rec.onstop = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      const type = rec.mimeType || "audio/webm";
+      const extension = type.includes("mp4") ? "m4a" : "webm";
+      const file = new File(chunks, `recording.${extension}`, { type });
+      void onRun(() =>
+        api.uploadFile(courseId, file, {
+          kind: "audio",
+          name: `Recording ${Date.now()}`,
+        }),
+      );
+    };
+    recorder.current = rec;
+    rec.start();
+    setRecording(true);
+  }
+
   return (
     <div className="space-y-4">
       <Card>
@@ -260,6 +296,17 @@ function MediaPanel({
               event.target.value = "";
             }}
           />
+          <div className="px-4 pb-4">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void toggleRecording()}
+            >
+              {recording ? "Stop recording" : "Record audio"}
+            </Button>
+          </div>
         </CardHeader>
         {!missingOnly && (
           <CardContent>
@@ -341,6 +388,7 @@ function MediaRow({
 }) {
   const api = useWorksheetLibraryApi();
   const [url, setUrl] = React.useState(item.url ?? "");
+  const [over, setOver] = React.useState(false);
   const [storyId, setStoryId] = React.useState<number | undefined>(
     item.storyId,
   );
@@ -351,7 +399,26 @@ function MediaRow({
   }, [item.url, item.storyId]);
 
   return (
-    <li className="rounded-lg border border-slate-200 bg-white p-3">
+    <li
+      className={[
+        "rounded-lg border bg-white p-3",
+        over ? "border-primary-500" : "border-slate-200",
+      ].join(" ")}
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes("Files")) {
+          event.preventDefault();
+          setOver(true);
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(event) => {
+        const file = event.dataTransfer.files[0];
+        setOver(false);
+        if (!file) return;
+        event.preventDefault();
+        void onRun(() => api.uploadFile(courseId, file, { mediaId: item.id }));
+      }}
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium text-slate-900">{item.name}</span>
         <Badge variant={item.missing ? "warning" : "success"}>

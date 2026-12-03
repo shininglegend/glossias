@@ -19,6 +19,13 @@ const fixture: RichDoc = {
           start_seconds: 0,
           end_seconds: 12,
         },
+        {
+          type: "media",
+          kind: "image",
+          media_id: 4,
+          alt: "picture",
+          overlays: [{ id: "c1", kind: "circle", x: 0.2, y: 0.3, r: 0.08 }],
+        },
         { type: "person_cue", cue: "2ms" },
         { type: "legend", name: "David" },
         { type: "speaker", name: "אֵלִיָּה" },

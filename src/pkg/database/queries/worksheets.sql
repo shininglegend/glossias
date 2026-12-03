@@ -1021,3 +1021,25 @@ WHERE w.course_id = sqlc.arg(course_id)
   AND r.part_key = ''
   AND r.user_id = ANY(sqlc.arg(user_ids)::text[])
 ORDER BY w.week, w.part, i.position, r.user_id;
+
+-- name: CountWorksheetScores :one
+SELECT COUNT(*)::int AS n FROM worksheet_scores WHERE worksheet_id = $1;
+
+-- name: ListWorksheetItemsIncludingDeleted :many
+SELECT * FROM worksheet_items WHERE worksheet_id = $1 ORDER BY item_id;
+
+-- name: SetWorksheetItemPositions :execrows
+UPDATE worksheet_items AS i
+SET position = p.position
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@positions::int[]) AS position
+) AS p
+WHERE i.worksheet_id = @worksheet_id
+  AND i.item_id = p.item_id
+  AND i.deleted_at IS NULL;
+
+-- name: UndeleteWorksheetItem :exec
+UPDATE worksheet_items
+SET deleted_at = NULL
+WHERE item_id = $1 AND worksheet_id = $2;

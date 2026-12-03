@@ -299,6 +299,17 @@ func (q *Queries) CountWorksheetGradingPrompts(ctx context.Context) (int64, erro
 	return count, err
 }
 
+const countWorksheetScores = `-- name: CountWorksheetScores :one
+SELECT COUNT(*)::int AS n FROM worksheet_scores WHERE worksheet_id = $1
+`
+
+func (q *Queries) CountWorksheetScores(ctx context.Context, worksheetID int32) (int32, error) {
+	row := q.db.QueryRow(ctx, countWorksheetScores, worksheetID)
+	var n int32
+	err := row.Scan(&n)
+	return n, err
+}
+
 const createImportedWorksheetItems = `-- name: CreateImportedWorksheetItems :many
 WITH input AS (
     SELECT
@@ -2661,6 +2672,45 @@ func (q *Queries) ListWorksheetItemsForStudent(ctx context.Context, worksheetID 
 	return items, nil
 }
 
+const listWorksheetItemsIncludingDeleted = `-- name: ListWorksheetItemsIncludingDeleted :many
+SELECT item_id, worksheet_id, parent_id, position, type, schema_version, config, answer_key, points, grading, graded_marks, passage_id, review_flags, deleted_at FROM worksheet_items WHERE worksheet_id = $1 ORDER BY item_id
+`
+
+func (q *Queries) ListWorksheetItemsIncludingDeleted(ctx context.Context, worksheetID int32) ([]WorksheetItem, error) {
+	rows, err := q.db.Query(ctx, listWorksheetItemsIncludingDeleted, worksheetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetItem{}
+	for rows.Next() {
+		var i WorksheetItem
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.WorksheetID,
+			&i.ParentID,
+			&i.Position,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.Config,
+			&i.AnswerKey,
+			&i.Points,
+			&i.Grading,
+			&i.GradedMarks,
+			&i.PassageID,
+			&i.ReviewFlags,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetLegendByCourse = `-- name: ListWorksheetLegendByCourse :many
 SELECT legend_id, course_id, name, kind, label, media_id, position FROM worksheet_legend WHERE course_id = $1 ORDER BY position, legend_id
 `
@@ -3437,6 +3487,32 @@ func (q *Queries) SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetAc
 	return err
 }
 
+const setWorksheetItemPositions = `-- name: SetWorksheetItemPositions :execrows
+UPDATE worksheet_items AS i
+SET position = p.position
+FROM (
+    SELECT unnest($2::int[]) AS item_id,
+           unnest($3::int[]) AS position
+) AS p
+WHERE i.worksheet_id = $1
+  AND i.item_id = p.item_id
+  AND i.deleted_at IS NULL
+`
+
+type SetWorksheetItemPositionsParams struct {
+	WorksheetID int32   `json:"worksheet_id"`
+	ItemIds     []int32 `json:"item_ids"`
+	Positions   []int32 `json:"positions"`
+}
+
+func (q *Queries) SetWorksheetItemPositions(ctx context.Context, arg SetWorksheetItemPositionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setWorksheetItemPositions, arg.WorksheetID, arg.ItemIds, arg.Positions)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setWorksheetResponseVerdicts = `-- name: SetWorksheetResponseVerdicts :exec
 UPDATE worksheet_responses AS r SET
     state = p.state,
@@ -3587,6 +3663,22 @@ func (q *Queries) SoftDeleteWorksheetItem(ctx context.Context, itemID int32) (in
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const undeleteWorksheetItem = `-- name: UndeleteWorksheetItem :exec
+UPDATE worksheet_items
+SET deleted_at = NULL
+WHERE item_id = $1 AND worksheet_id = $2
+`
+
+type UndeleteWorksheetItemParams struct {
+	ItemID      int32 `json:"item_id"`
+	WorksheetID int32 `json:"worksheet_id"`
+}
+
+func (q *Queries) UndeleteWorksheetItem(ctx context.Context, arg UndeleteWorksheetItemParams) error {
+	_, err := q.db.Exec(ctx, undeleteWorksheetItem, arg.ItemID, arg.WorksheetID)
+	return err
 }
 
 const updateWorksheet = `-- name: UpdateWorksheet :one

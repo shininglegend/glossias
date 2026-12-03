@@ -32,14 +32,18 @@ import {
   useWorksheetEditorApi,
   type EditorDoc,
 } from "~/services/worksheetEditorApi";
+import { attachMedia } from "~/lib/worksheets/mediaTools";
+import { useWorksheetLibraryApi } from "~/services/worksheetLibraryApi";
 import { ItemBody } from "../ItemBody";
 import type { StudentItem } from "~/types/worksheetStudent";
+import { MediaTools } from "./MediaTools";
 
 type Mode = "edit" | "preview" | "try";
 type Pane = "outline" | "canvas" | "inspector";
 
 export default function EditorShell({ worksheetId }: { worksheetId: number }) {
   const api = useWorksheetEditorApi();
+  const library = useWorksheetLibraryApi();
   const [doc, setDoc] = React.useState<EditorDoc | null>(null);
   const [selected, setSelected] = React.useState<number | null>(null);
   const [mode, setMode] = React.useState<Mode>("edit");
@@ -384,6 +388,17 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
                     : ""
                 }
                 onClick={() => editing && setSelected(item.id)}
+                onDragOver={(event) => {
+                  if (editing && event.dataTransfer.types.includes("Files")) {
+                    event.preventDefault();
+                  }
+                }}
+                onDrop={(event) => {
+                  const file = event.dataTransfer.files[0];
+                  if (!editing || !file) return;
+                  event.preventDefault();
+                  void dropFile(item, file);
+                }}
               >
                 <ItemBody
                   item={asStudent(item)}
@@ -415,6 +430,7 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
             (selectedItem ? (
               <ItemInspector
                 item={selectedItem}
+                courseId={doc.worksheet.courseId}
                 onChange={(patch) => patchItem(selectedItem.id, patch)}
                 onDelete={() => void remove(selectedItem.id)}
               />
@@ -511,6 +527,24 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
           ? err.checklist.errors.map((issue) => issue.message).join("; ")
           : message(err),
       );
+    }
+  }
+
+  async function dropFile(item: EditorItem, file: File) {
+    if (!doc) return;
+    setSelected(item.id);
+    try {
+      const saved = await library.uploadFile(doc.worksheet.courseId, file);
+      patchItem(item.id, {
+        config: attachMedia(item.type, item.config, {
+          id: saved.id,
+          kind: saved.kind,
+          name: saved.name,
+          url: saved.url,
+        }),
+      });
+    } catch (err) {
+      setError(message(err));
     }
   }
 
@@ -758,10 +792,12 @@ function SheetInspector({
 
 function ItemInspector({
   item,
+  courseId,
   onChange,
   onDelete,
 }: {
   item: EditorItem;
+  courseId: number;
   onChange: (patch: Partial<EditorItem>) => void;
   onDelete: () => void;
 }) {
@@ -797,6 +833,11 @@ function ItemInspector({
           )}
         </select>
       </div>
+      <MediaTools
+        item={item}
+        courseId={courseId}
+        onConfig={(config) => onChange({ config })}
+      />
       <Button type="button" size="sm" variant="danger" onClick={onDelete}>
         Delete
       </Button>

@@ -187,6 +187,63 @@ export function useWorksheetLibraryApi() {
             body: JSON.stringify({ filePath, fileBucket }),
           },
         ),
+      mediaURL: (courseId: number, mediaId: number) =>
+        send<{ url: string }>(
+          `/api/admin/worksheets/library/media/${mediaId}/url?course_id=${courseId}`,
+        ),
+      uploadFile: async (
+        courseId: number,
+        file: File,
+        opts?: { mediaId?: number; name?: string; kind?: string },
+      ) => {
+        let mediaId = opts?.mediaId;
+        if (!mediaId) {
+          const created = await send<LibraryMedia>(
+            "/api/admin/worksheets/library/media",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                courseId,
+                name: opts?.name || mediaNameFromFile(file.name),
+                kind: opts?.kind || kindForFile(file.name),
+              }),
+            },
+          );
+          mediaId = created.id;
+        }
+        const minted = await send<{
+          uploadUrl: string;
+          filePath: string;
+          fileBucket: string;
+        }>(
+          `/api/admin/worksheets/library/media/${mediaId}/upload?course_id=${courseId}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fileName: file.name }),
+          },
+        );
+        const uploaded = await fetch(minted.uploadUrl, {
+          method: "PUT",
+          body: file,
+          headers: {
+            "Content-Type": file.type || "application/octet-stream",
+          },
+        });
+        if (!uploaded.ok) throw new Error(`Upload failed for ${file.name}`);
+        return send<LibraryMedia>(
+          `/api/admin/worksheets/library/media/${mediaId}/file?course_id=${courseId}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              filePath: minted.filePath,
+              fileBucket: minted.fileBucket,
+            }),
+          },
+        );
+      },
       savePassage: (
         body: {
           courseId: number;

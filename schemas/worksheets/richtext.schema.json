@@ -18,6 +18,22 @@
       "type": "string",
       "enum": ["1cs", "1cp", "2ms", "2fs", "2mp", "2fp", "3ms", "3fs", "3mp", "3fp"]
     },
+    "overlay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "x", "y"],
+      "description": "A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["circle", "arrow", "negation", "person_cue"] },
+        "x": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y": { "type": "number", "minimum": 0, "maximum": 1 },
+        "x2": { "type": "number", "minimum": 0, "maximum": 1 },
+        "y2": { "type": "number", "minimum": 0, "maximum": 1 },
+        "r": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cue": { "$ref": "#/$defs/cue" }
+      }
+    },
     "block": {
       "type": "object",
       "additionalProperties": false,
@@ -96,7 +112,11 @@
         "url": { "type": "string" },
         "alt": { "type": "string" },
         "start_seconds": { "type": "number", "minimum": 0 },
-        "end_seconds": { "type": "number", "minimum": 0 }
+        "end_seconds": { "type": "number", "minimum": 0 },
+        "overlays": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/overlay" }
+        }
       }
     },
     "personCue": {

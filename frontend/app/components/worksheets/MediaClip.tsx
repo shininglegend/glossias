@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, type RefObject } from "react";
+import type { Overlay } from "~/lib/worksheets/mediaTools";
+import { PictureOverlays } from "./PictureOverlays";
 
 interface MediaClipProps {
   kind: "image" | "audio" | "video";
@@ -6,6 +8,7 @@ interface MediaClipProps {
   alt?: string;
   startSeconds?: number;
   endSeconds?: number;
+  overlays?: Overlay[];
   /** Fires when playback reaches the clip's end. Task items tick their box. */
   onEnded?: () => void;
 }
@@ -165,6 +168,7 @@ export function MediaClip({
   alt,
   startSeconds,
   endSeconds,
+  overlays,
   onEnded,
 }: MediaClipProps) {
   const labelId = useId();
@@ -176,11 +180,14 @@ export function MediaClip({
   }
   if (kind === "image") {
     return (
-      <img
-        src={url}
-        alt={alt ?? ""}
-        className="my-2 max-h-80 max-w-full rounded-md"
-      />
+      <span className="relative my-2 inline-block max-w-full">
+        <img
+          src={url}
+          alt={alt ?? ""}
+          className="max-h-80 max-w-full rounded-md"
+        />
+        <PictureOverlays overlays={overlays} />
+      </span>
     );
   }
   const video = kind === "video" ? youtubeId(url) : null;

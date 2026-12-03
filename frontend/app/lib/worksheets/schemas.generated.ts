@@ -971,6 +971,50 @@ export const worksheetSchemas = {
           "3fp",
         ],
       },
+      overlay: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "kind", "x", "y"],
+        description:
+          "A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.",
+        properties: {
+          id: {
+            type: "string",
+            minLength: 1,
+          },
+          kind: {
+            enum: ["circle", "arrow", "negation", "person_cue"],
+          },
+          x: {
+            type: "number",
+            minimum: 0,
+            maximum: 1,
+          },
+          y: {
+            type: "number",
+            minimum: 0,
+            maximum: 1,
+          },
+          x2: {
+            type: "number",
+            minimum: 0,
+            maximum: 1,
+          },
+          y2: {
+            type: "number",
+            minimum: 0,
+            maximum: 1,
+          },
+          r: {
+            type: "number",
+            minimum: 0,
+            maximum: 1,
+          },
+          cue: {
+            $ref: "#/$defs/cue",
+          },
+        },
+      },
       block: {
         type: "object",
         additionalProperties: false,
@@ -1120,6 +1164,12 @@ export const worksheetSchemas = {
           end_seconds: {
             type: "number",
             minimum: 0,
+          },
+          overlays: {
+            type: "array",
+            items: {
+              $ref: "#/$defs/overlay",
+            },
           },
         },
       },

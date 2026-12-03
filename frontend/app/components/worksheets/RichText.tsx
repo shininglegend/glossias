@@ -185,6 +185,7 @@ function Inline({
           alt={node.alt || imageAltFallback}
           startSeconds={node.start_seconds}
           endSeconds={node.end_seconds}
+          overlays={node.overlays}
           onEnded={node.kind === "video" ? onMediaEnded : undefined}
         />
       );

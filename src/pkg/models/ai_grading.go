@@ -463,6 +463,98 @@ func buildWorksheetPrompt(req WorksheetGradeRequest) string {
 	return b.String()
 }
 
+// WorksheetSuggestRequest asks the model to draft accepted answers, and
+// picture facts when the item has a picture. Nothing is stored until the
+// professor keeps a suggestion.
+type WorksheetSuggestRequest struct {
+	ItemType     string
+	Language     string
+	Prompt       string
+	PictureFacts string
+	HasPicture   bool
+}
+
+// WorksheetSuggestions is the model's draft. Answers are candidates, not a
+// verdict, and PictureFacts is empty when the item has no picture.
+type WorksheetSuggestions struct {
+	Answers      []string `json:"answers"`
+	PictureFacts string   `json:"pictureFacts"`
+}
+
+const suggestAnswersPrompt = `You help a professor write a worksheet key for introductory Biblical Hebrew or Koine Greek.
+
+From the question, draft accepted answers a correct student might give, including likely alternatives such as another word order. When the question has a picture and no picture facts yet, also draft one plain-English sentence of picture facts.
+
+Do not invent a key the question does not support. Leave answers empty when the question is an instruction, a checkbox, or a reading time.
+
+Respond only with JSON matching the schema.`
+
+var suggestAnswersSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"answers": map[string]any{
+			"type":        "array",
+			"items":       map[string]any{"type": "string"},
+			"description": "Accepted answers and likely alternatives.",
+		},
+		"pictureFacts": map[string]any{
+			"type":        "string",
+			"description": "One sentence describing the picture, or empty.",
+		},
+	},
+	"required":             []string{"answers", "pictureFacts"},
+	"additionalProperties": false,
+}
+
+// SuggestWorksheetAnswers drafts keys on the same client as worksheet grading.
+// The caller decides what to keep. An API error is returned so the caller can
+// fail open.
+func (g *AnthropicGrader) SuggestWorksheetAnswers(ctx context.Context, req WorksheetSuggestRequest) (WorksheetSuggestions, ProduceGradeTrace, error) {
+	trace, err := g.complete(ctx, suggestAnswersPrompt, buildSuggestPrompt(req), suggestAnswersSchema)
+	if err != nil {
+		return WorksheetSuggestions{}, trace, err
+	}
+	out, err := parseWorksheetSuggestions(trace.RawResponse)
+	return out, trace, err
+}
+
+func buildSuggestPrompt(req WorksheetSuggestRequest) string {
+	var b strings.Builder
+	if req.ItemType != "" {
+		fmt.Fprintf(&b, "Item type: %s\n", req.ItemType)
+	}
+	if lang := strings.TrimSpace(req.Language); lang != "" {
+		fmt.Fprintf(&b, "Answer language: %s\n", lang)
+	}
+	writeSection(&b, "Question", req.Prompt)
+	writeSection(&b, "Picture facts already written", req.PictureFacts)
+	if req.HasPicture && strings.TrimSpace(req.PictureFacts) == "" {
+		b.WriteString("This item has a picture and no picture facts yet.\n")
+	}
+	return b.String()
+}
+
+func parseWorksheetSuggestions(raw string) (WorksheetSuggestions, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return WorksheetSuggestions{}, errors.New("empty suggestion response")
+	}
+	var out WorksheetSuggestions
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return WorksheetSuggestions{}, fmt.Errorf("decode suggestions: %w", err)
+	}
+	kept := make([]string, 0, len(out.Answers))
+	for _, answer := range out.Answers {
+		answer = strings.TrimSpace(answer)
+		if answer != "" {
+			kept = append(kept, answer)
+		}
+	}
+	out.Answers = kept
+	out.PictureFacts = strings.TrimSpace(out.PictureFacts)
+	return out, nil
+}
+
 func writeSection(b *strings.Builder, label, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {

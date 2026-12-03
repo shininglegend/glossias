@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"glossias/src/pkg/generated/db"
@@ -506,7 +505,7 @@ func itemPrompt(config []byte) string {
 	if json.Unmarshal(config, &cfg) != nil {
 		return ""
 	}
-	return gradebookPlain(cfg.Prompt)
+	return plainText(cfg.Prompt)
 }
 
 func durationMeta(config []byte) (label, pair string) {
@@ -517,7 +516,7 @@ func durationMeta(config []byte) (label, pair string) {
 	if json.Unmarshal(config, &cfg) != nil {
 		return "", ""
 	}
-	return gradebookPlain(cfg.Prompt), cfg.PairKey
+	return plainText(cfg.Prompt), cfg.PairKey
 }
 
 func durationOf(raw []byte) (minutes, seconds, total int) {
@@ -538,52 +537,6 @@ func durationOf(raw []byte) (minutes, seconds, total int) {
 		total = minutes*60 + seconds
 	}
 	return minutes, seconds, total
-}
-
-func gradebookPlain(raw json.RawMessage) string {
-	raw = bytes.TrimSpace(raw)
-	if len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
-		return ""
-	}
-	var b strings.Builder
-	writePlain(&b, raw)
-	return strings.TrimSpace(b.String())
-}
-
-func writePlain(b *strings.Builder, raw json.RawMessage) {
-	if len(raw) == 0 {
-		return
-	}
-	if raw[0] == '"' {
-		var s string
-		if json.Unmarshal(raw, &s) == nil {
-			appendWord(b, s)
-		}
-		return
-	}
-	var node struct {
-		Text    string            `json:"text"`
-		Content []json.RawMessage `json:"content"`
-	}
-	if json.Unmarshal(raw, &node) != nil {
-		return
-	}
-	if node.Text != "" {
-		appendWord(b, node.Text)
-	}
-	for _, child := range node.Content {
-		writePlain(b, child)
-	}
-}
-
-func appendWord(b *strings.Builder, s string) {
-	if s == "" {
-		return
-	}
-	if b.Len() > 0 {
-		b.WriteByte(' ')
-	}
-	b.WriteString(s)
 }
 
 func nonNilInt32(ids []int32) []int32 {

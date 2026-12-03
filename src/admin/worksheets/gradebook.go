@@ -6,14 +6,13 @@ import (
 	"net/http"
 	"strconv"
 
-	"glossias/src/auth"
 	ws "glossias/src/pkg/worksheets"
 
 	"github.com/gorilla/mux"
 )
 
 func (h *Handler) matrix(w http.ResponseWriter, r *http.Request) {
-	_, courseID, ok := h.authorize(w, r)
+	courseID, ok := h.courseQuery(w, r)
 	if !ok {
 		return
 	}
@@ -25,7 +24,7 @@ func (h *Handler) matrix(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
-	_, courseID, ok := h.authorize(w, r)
+	courseID, ok := h.courseQuery(w, r)
 	if !ok {
 		return
 	}
@@ -43,7 +42,7 @@ func (h *Handler) export(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) speeds(w http.ResponseWriter, r *http.Request) {
-	_, courseID, ok := h.authorize(w, r)
+	courseID, ok := h.courseQuery(w, r)
 	if !ok {
 		return
 	}
@@ -55,7 +54,7 @@ func (h *Handler) speeds(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) detail(w http.ResponseWriter, r *http.Request) {
-	_, courseID, ok := h.authorize(w, r)
+	courseID, ok := h.courseQuery(w, r)
 	if !ok {
 		return
 	}
@@ -76,21 +75,15 @@ func (h *Handler) detail(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, detail)
 }
 
-// authorize allows a course admin of course_id, or a super admin.
-func (h *Handler) authorize(w http.ResponseWriter, r *http.Request) (string, int, bool) {
-	userID, ok := auth.GetUserIDWithOk(r)
-	if !ok {
-		h.fail(w, http.StatusUnauthorized, "Unauthorized")
-		return "", 0, false
-	}
+// courseQuery reads course_id and applies the same admin check as the library.
+func (h *Handler) courseQuery(w http.ResponseWriter, r *http.Request) (int, bool) {
 	courseID, err := strconv.Atoi(r.URL.Query().Get("course_id"))
 	if err != nil || courseID < 1 {
 		h.fail(w, http.StatusBadRequest, "course_id is required")
-		return "", 0, false
+		return 0, false
 	}
-	if !auth.IsCourseOrSuperAdmin(r.Context(), userID, int32(courseID)) {
-		h.fail(w, http.StatusUnauthorized, "Unauthorized")
-		return "", 0, false
+	if !h.allow(w, r, courseID) {
+		return 0, false
 	}
-	return userID, courseID, true
+	return courseID, true
 }

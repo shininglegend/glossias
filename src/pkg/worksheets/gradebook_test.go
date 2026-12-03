@@ -77,7 +77,7 @@ func TestPopuliCSV(t *testing.T) {
 
 func TestPlainTextAndDuration(t *testing.T) {
 	raw := []byte(`{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Speed-read Story 01a","lang":"en"}]}]}`)
-	if got := gradebookPlain(raw); got != "Speed-read Story 01a" {
+	if got := plainText(raw); got != "Speed-read Story 01a" {
 		t.Fatalf("plain = %q", got)
 	}
 	minutes, seconds, total := durationOf([]byte(`{"minutes":1,"seconds":5}`))

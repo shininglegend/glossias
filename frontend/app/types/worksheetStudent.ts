@@ -131,11 +131,27 @@ export interface WorksheetScore {
   title?: string;
 }
 
+export interface SheetChartCell {
+  rowKey: string;
+  colKey: string;
+  value: string;
+}
+
+/** A paradigm cited by a worksheet item, without its answer key. */
+export interface SheetChart {
+  id: number;
+  courseId: number;
+  key: string;
+  definition: unknown;
+  cells?: SheetChartCell[];
+}
+
 export interface StudentSheet {
   worksheet: WorksheetMeta;
   items: StudentItem[];
   passages: StudentPassage[];
   responses: StoredResponse[];
+  charts?: SheetChart[];
   settings: WorksheetSettings;
   window: WorksheetWindow;
   score?: WorksheetScore;

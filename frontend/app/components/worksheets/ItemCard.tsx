@@ -73,6 +73,7 @@ export function ItemCard({
       onChange={(next) => onChange(item.id, next)}
       locked={locked}
       passages={passages}
+      charts={sheet.charts}
       childItems={childItems}
       renderChild={renderChild}
     />

@@ -30,6 +30,7 @@ export function normalizeSheet(sheet: StudentSheet): StudentSheet {
     items: list(sheet.items),
     passages: list(sheet.passages),
     responses: list(sheet.responses),
+    charts: list(sheet.charts),
     settings: settingsOf(sheet.settings),
   };
 }

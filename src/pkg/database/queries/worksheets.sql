@@ -612,3 +612,67 @@ FROM (
            unnest(@events::text[]) AS event,
            unnest(@values::text[]) AS value
 ) AS e;
+
+-- Gradebook (W8) -----------------------------------------------------------
+
+-- name: ListGradebookStudents :many
+-- Active students for the gradebook roster. course_ids is the parent course,
+-- one section, or both. unassigned_only drops anyone also enrolled in section_ids.
+SELECT u.user_id, u.email, u.name
+FROM users u
+WHERE u.user_id IN (
+    SELECT cu.user_id
+    FROM course_users cu
+    WHERE cu.status = 'active'
+      AND cu.course_id = ANY(sqlc.arg(course_ids)::int[])
+)
+AND (
+    sqlc.arg(unassigned_only)::boolean = false
+    OR NOT EXISTS (
+        SELECT 1
+        FROM course_users cu
+        WHERE cu.user_id = u.user_id
+          AND cu.status = 'active'
+          AND cu.course_id = ANY(sqlc.arg(section_ids)::int[])
+    )
+)
+ORDER BY u.name, u.email, u.user_id;
+
+-- name: ListGradebookWorksheets :many
+SELECT worksheet_id, code, week, part, title, expected_points
+FROM worksheets
+WHERE course_id = $1 AND status = 'published'
+ORDER BY week, part, worksheet_id;
+
+-- name: ListGradebookItems :many
+-- Includes soft-deleted items. The gradebook keeps them once students have answered.
+SELECT item_id, parent_id, position, type, points, grading, config, answer_key, deleted_at
+FROM worksheet_items
+WHERE worksheet_id = $1
+ORDER BY parent_id NULLS FIRST, position, item_id;
+
+-- name: ListGradebookResponses :many
+SELECT item_id, part_key, value, state, verdict_source, feedback, points_awarded, updated_at
+FROM worksheet_responses
+WHERE worksheet_id = $1 AND user_id = $2
+ORDER BY item_id, part_key;
+
+-- name: ListReadingSpeeds :many
+-- Duration answers for the published worksheets, one row per student per item.
+SELECT r.user_id,
+       w.worksheet_id, w.code, w.week, w.part, w.title,
+       i.item_id, i.position, i.config,
+       r.value, r.state, r.updated_at,
+       s.submitted_at
+FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id
+JOIN worksheets w ON w.worksheet_id = r.worksheet_id
+LEFT JOIN worksheet_scores s
+    ON s.user_id = r.user_id AND s.worksheet_id = w.worksheet_id
+WHERE w.course_id = sqlc.arg(course_id)
+  AND w.status = 'published'
+  AND i.type = 'duration'
+  AND i.deleted_at IS NULL
+  AND r.part_key = ''
+  AND r.user_id = ANY(sqlc.arg(user_ids)::text[])
+ORDER BY w.week, w.part, i.position, r.user_id;

@@ -77,6 +77,9 @@ export default function NavBar() {
             {isUserAdminOfCourses(userInfo) && (
               <NavItem to="/admin/performance">Student Performance</NavItem>
             )}
+            {isUserAdminOfCourses(userInfo) && (
+              <NavItem to="/admin/worksheets/gradebook">Gradebook</NavItem>
+            )}
             {userInfo?.is_super_admin && (
               <NavItem to="/admin/system">System</NavItem>
             )}

@@ -234,6 +234,33 @@ func (f *fixtures) cases() []Case {
 		Case{Name: "worksheets/submit/paid", Method: "POST", Path: wsp + "/submit", As: f.paid, Mutates: true, Want: 200},
 	)
 
+	// Gradebook (W8). Reads the score table; the roster is the course's active students.
+	gb := fmt.Sprintf("/api/admin/worksheets/gradebook?course_id=%d", f.sheet.CourseID)
+	scored := f.ds.Students[seed.KindPaid][0]
+	add(
+		Case{Name: "admin/gradebook/course-admin", Method: "GET", Path: gb, As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/gradebook/super-admin", Method: "GET", Path: gb, As: f.super, Want: 200},
+		Case{Name: "admin/gradebook/student-denied", Method: "GET", Path: gb, As: f.paid, Want: http.StatusForbidden},
+		Case{Name: "admin/gradebook/bad-section", Method: "GET", Path: gb + "&section=999999", As: f.sheetAdmin, Want: http.StatusBadRequest},
+		Case{Name: "admin/gradebook-csv/course-admin", Method: "GET", Path: fmt.Sprintf("/api/admin/worksheets/gradebook.csv?course_id=%d", f.sheet.CourseID), As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/gradebook-speed/course-admin", Method: "GET", Path: fmt.Sprintf("/api/admin/worksheets/gradebook/reading-speed?course_id=%d", f.sheet.CourseID), As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/gradebook-cell/course-admin", Method: "GET", Path: fmt.Sprintf("/api/admin/worksheets/%d/students/%s?course_id=%d", f.sheet.ID, scored, f.sheet.CourseID), As: f.sheetAdmin, Want: 200},
+	)
+	otherAdmin := ""
+	otherCourse := int(^uint(0) >> 1)
+	for course, id := range f.ds.CourseAdmins {
+		if course == f.sheet.CourseID || id == f.sheetAdmin || id == f.super {
+			continue
+		}
+		if course < otherCourse {
+			otherCourse = course
+			otherAdmin = id
+		}
+	}
+	if otherAdmin != "" {
+		add(Case{Name: "admin/gradebook/other-admin", Method: "GET", Path: gb, As: otherAdmin, Want: http.StatusForbidden})
+	}
+
 	// Student writes.
 	add(
 		Case{Name: "write/check-vocab/paid", Method: "POST", Path: s + "/check-vocab", As: f.paid, Mutates: true,

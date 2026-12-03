@@ -11,23 +11,26 @@ import (
 	"glossias/src/admin/courses"
 	"glossias/src/admin/stories"
 	adminusers "glossias/src/admin/users"
+	adminworksheets "glossias/src/admin/worksheets"
 
 	"github.com/gorilla/mux"
 )
 
 type Handler struct {
-	log     *slog.Logger
-	stories *stories.Handler
-	courses *courses.Handler
-	users   *adminusers.Handler
+	log        *slog.Logger
+	stories    *stories.Handler
+	courses    *courses.Handler
+	users      *adminusers.Handler
+	worksheets *adminworksheets.Handler
 }
 
 func NewHandler(log *slog.Logger) *Handler {
 	return &Handler{
-		log:     log,
-		stories: stories.NewHandler(log),
-		courses: courses.NewHandler(log),
-		users:   adminusers.NewHandler(log),
+		log:        log,
+		stories:    stories.NewHandler(log),
+		courses:    courses.NewHandler(log),
+		users:      adminusers.NewHandler(log),
+		worksheets: adminworksheets.NewHandler(log),
 	}
 }
 
@@ -40,6 +43,7 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 	h.stories.RegisterRoutes(r)
 	h.courses.RegisterRoutes(r)
 	h.users.RegisterRoutes(r)
+	h.worksheets.RegisterRoutes(r)
 
 	// System page endpoints (super admin only)
 	r.HandleFunc("/cache/clear", h.clearCache).Methods("POST")

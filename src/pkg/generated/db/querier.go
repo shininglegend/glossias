@@ -71,6 +71,9 @@ type Querier interface {
 	CreateCourse(ctx context.Context, arg CreateCourseParams) (CreateCourseRow, error)
 	// Grammar points management queries
 	CreateGrammarPoint(ctx context.Context, arg CreateGrammarPointParams) (GrammarPoint, error)
+	// Parents and their one level of children in one round trip. parent_client_id
+	// is empty for a top-level item. Positions are unique among siblings.
+	CreateImportedWorksheetItems(ctx context.Context, arg CreateImportedWorksheetItemsParams) ([]CreateImportedWorksheetItemsRow, error)
 	CreateProduceSubmission(ctx context.Context, arg CreateProduceSubmissionParams) (ProduceSubmission, error)
 	CreateStory(ctx context.Context, arg CreateStoryParams) (CreateStoryRow, error)
 	// Story images management queries
@@ -569,6 +572,11 @@ type Querier interface {
 	UpdateWorksheetMedia(ctx context.Context, arg UpdateWorksheetMediaParams) (WorksheetMedium, error)
 	UpdateWorksheetPassage(ctx context.Context, arg UpdateWorksheetPassageParams) (WorksheetPassage, error)
 	UpdateWorksheetTemplate(ctx context.Context, arg UpdateWorksheetTemplateParams) (WorksheetTemplate, error)
+	UpsertImportedWorksheetCharts(ctx context.Context, arg UpsertImportedWorksheetChartsParams) ([]UpsertImportedWorksheetChartsRow, error)
+	// Create empty library rows for names the importer found. An existing row
+	// keeps its file and link; the professor already filled it.
+	UpsertImportedWorksheetMedia(ctx context.Context, arg UpsertImportedWorksheetMediaParams) ([]UpsertImportedWorksheetMediaRow, error)
+	UpsertImportedWorksheetPassages(ctx context.Context, arg UpsertImportedWorksheetPassagesParams) ([]UpsertImportedWorksheetPassagesRow, error)
 	UpsertLineTranslation(ctx context.Context, arg UpsertLineTranslationParams) error
 	// UpsertLineTranslations writes one language's translations for many lines.
 	// The caller must pass each line at most once: ON CONFLICT DO UPDATE cannot

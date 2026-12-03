@@ -306,6 +306,12 @@ func (f *fixtures) cases() []Case {
 			Body: map[string]any{"emails": f.unenrolledEmails()}, Want: 200},
 		Case{Name: "admin-write/grant-access/super-admin", Method: "POST", Path: "/api/admin/users/" + f.unpaid + "/access", As: f.super, Mutates: true,
 			Body: map[string]any{"course_id": f.ownCourse}},
+		Case{Name: "admin-write/worksheet-import/super-admin", Method: "POST",
+			Path: fmt.Sprintf("/api/admin/worksheets/import?course_id=%d", f.sheet.CourseID),
+			As:   f.super, Mutates: true, Want: http.StatusCreated, Body: worksheetImportBody(f.sheet.CourseID)},
+		Case{Name: "admin-write/worksheet-import/student-denied", Method: "POST",
+			Path: fmt.Sprintf("/api/admin/worksheets/import?course_id=%d", f.sheet.CourseID),
+			As:   f.paid, Want: http.StatusForbidden, Body: worksheetImportBody(f.sheet.CourseID)},
 	)
 	return cs
 }
@@ -318,6 +324,32 @@ func (f *fixtures) unenrolledEmails() []string {
 		out = append(out, seedUsers[id][0])
 	}
 	return out
+}
+
+func worksheetImportBody(courseID int) map[string]any {
+	return map[string]any{
+		"courseId": courseID,
+		"worksheet": map[string]any{
+			"code": "12.1", "title": "Imported", "languageCode": "he", "sourceRef": "w12",
+			"settings": map[string]any{"feedback": "per_item", "graded_marks": []any{}},
+		},
+		"items": []any{map[string]any{
+			"clientId": "i1", "position": 1, "type": "instruction", "grading": "none", "points": 0,
+			"config": map[string]any{"prompt": map[string]any{
+				"type": "doc",
+				"content": []any{map[string]any{
+					"type":    "paragraph",
+					"content": []any{map[string]any{"type": "text", "text": "Imported directions.", "lang": "en"}},
+				}},
+			}},
+		}},
+		"media": []any{map[string]any{"name": "W12 Import Clip", "kind": "video"}},
+		"charts": []any{map[string]any{
+			"key":        "12-paal-qatal",
+			"definition": map[string]any{"shape": "qatal"},
+			"answerKey":  map[string]any{"cells": map[string]any{}},
+		}},
+	}
 }
 
 func lineTranslations(n int) []map[string]any {

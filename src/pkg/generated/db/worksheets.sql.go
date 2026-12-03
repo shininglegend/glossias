@@ -299,6 +299,133 @@ func (q *Queries) CountWorksheetGradingPrompts(ctx context.Context) (int64, erro
 	return count, err
 }
 
+const createImportedWorksheetItems = `-- name: CreateImportedWorksheetItems :many
+WITH input AS (
+    SELECT
+        unnest($1::text[]) AS client_id,
+        unnest($2::text[]) AS parent_client_id,
+        unnest($3::int[]) AS position,
+        unnest($4::text[]) AS type,
+        unnest($5::int[]) AS schema_version,
+        unnest($6::text[]) AS config,
+        unnest($7::text[]) AS answer_key,
+        unnest($8::text[]) AS points,
+        unnest($9::text[]) AS grading,
+        unnest($10::text[]) AS review_flags,
+        unnest($11::int[]) AS passage_id
+),
+parents AS (
+    INSERT INTO worksheet_items (
+        worksheet_id, parent_id, position, type, schema_version, config, answer_key,
+        points, grading, review_flags, passage_id
+    )
+    SELECT
+        $12,
+        NULL,
+        u.position,
+        u.type,
+        u.schema_version,
+        CAST(u.config AS jsonb),
+        CAST(NULLIF(u.answer_key, '') AS jsonb),
+        CAST(u.points AS numeric),
+        u.grading,
+        CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
+        NULLIF(u.passage_id, 0)
+    FROM input AS u
+    WHERE u.parent_client_id = ''
+    RETURNING item_id, position
+),
+parent_map AS (
+    SELECT p.item_id, u.client_id
+    FROM parents AS p
+    JOIN input AS u ON u.position = p.position AND u.parent_client_id = ''
+),
+children AS (
+    INSERT INTO worksheet_items (
+        worksheet_id, parent_id, position, type, schema_version, config, answer_key,
+        points, grading, review_flags, passage_id
+    )
+    SELECT
+        $12,
+        pm.item_id,
+        u.position,
+        u.type,
+        u.schema_version,
+        CAST(u.config AS jsonb),
+        CAST(NULLIF(u.answer_key, '') AS jsonb),
+        CAST(u.points AS numeric),
+        u.grading,
+        CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
+        NULLIF(u.passage_id, 0)
+    FROM input AS u
+    JOIN parent_map AS pm ON pm.client_id = u.parent_client_id
+    WHERE u.parent_client_id <> ''
+    RETURNING item_id, parent_id, position
+)
+SELECT pm.item_id, pm.client_id
+FROM parent_map AS pm
+UNION ALL
+SELECT c.item_id, u.client_id
+FROM children AS c
+JOIN input AS u ON u.position = c.position AND u.parent_client_id <> ''
+JOIN parent_map AS pm ON pm.item_id = c.parent_id AND pm.client_id = u.parent_client_id
+`
+
+type CreateImportedWorksheetItemsParams struct {
+	ClientIds       []string `json:"client_ids"`
+	ParentClientIds []string `json:"parent_client_ids"`
+	Positions       []int32  `json:"positions"`
+	Types           []string `json:"types"`
+	SchemaVersions  []int32  `json:"schema_versions"`
+	Configs         []string `json:"configs"`
+	AnswerKeys      []string `json:"answer_keys"`
+	Points          []string `json:"points"`
+	Gradings        []string `json:"gradings"`
+	ReviewFlags     []string `json:"review_flags"`
+	PassageIds      []int32  `json:"passage_ids"`
+	WorksheetID     int32    `json:"worksheet_id"`
+}
+
+type CreateImportedWorksheetItemsRow struct {
+	ItemID   int32       `json:"item_id"`
+	ClientID interface{} `json:"client_id"`
+}
+
+// Parents and their one level of children in one round trip. parent_client_id
+// is empty for a top-level item. Positions are unique among siblings.
+func (q *Queries) CreateImportedWorksheetItems(ctx context.Context, arg CreateImportedWorksheetItemsParams) ([]CreateImportedWorksheetItemsRow, error) {
+	rows, err := q.db.Query(ctx, createImportedWorksheetItems,
+		arg.ClientIds,
+		arg.ParentClientIds,
+		arg.Positions,
+		arg.Types,
+		arg.SchemaVersions,
+		arg.Configs,
+		arg.AnswerKeys,
+		arg.Points,
+		arg.Gradings,
+		arg.ReviewFlags,
+		arg.PassageIds,
+		arg.WorksheetID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CreateImportedWorksheetItemsRow{}
+	for rows.Next() {
+		var i CreateImportedWorksheetItemsRow
+		if err := rows.Scan(&i.ItemID, &i.ClientID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createWorksheet = `-- name: CreateWorksheet :one
 INSERT INTO worksheets (
     course_id, code, week, part, title, language_code, story_id, expected_points,
@@ -3228,6 +3355,168 @@ func (q *Queries) UpdateWorksheetTemplate(ctx context.Context, arg UpdateWorkshe
 		&i.Body,
 	)
 	return i, err
+}
+
+const upsertImportedWorksheetCharts = `-- name: UpsertImportedWorksheetCharts :many
+INSERT INTO worksheet_charts (course_id, chart_key, definition, answer_key)
+SELECT $1, c.chart_key, CAST(c.definition AS jsonb), CAST(c.answer_key AS jsonb)
+FROM (
+    SELECT unnest($2::text[]) AS chart_key,
+           unnest($3::text[]) AS definition,
+           unnest($4::text[]) AS answer_key
+) AS c
+ON CONFLICT (course_id, chart_key) DO UPDATE
+SET definition = EXCLUDED.definition,
+    answer_key = EXCLUDED.answer_key
+RETURNING chart_id, chart_key
+`
+
+type UpsertImportedWorksheetChartsParams struct {
+	CourseID    int32    `json:"course_id"`
+	ChartKeys   []string `json:"chart_keys"`
+	Definitions []string `json:"definitions"`
+	AnswerKeys  []string `json:"answer_keys"`
+}
+
+type UpsertImportedWorksheetChartsRow struct {
+	ChartID  int32  `json:"chart_id"`
+	ChartKey string `json:"chart_key"`
+}
+
+func (q *Queries) UpsertImportedWorksheetCharts(ctx context.Context, arg UpsertImportedWorksheetChartsParams) ([]UpsertImportedWorksheetChartsRow, error) {
+	rows, err := q.db.Query(ctx, upsertImportedWorksheetCharts,
+		arg.CourseID,
+		arg.ChartKeys,
+		arg.Definitions,
+		arg.AnswerKeys,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpsertImportedWorksheetChartsRow{}
+	for rows.Next() {
+		var i UpsertImportedWorksheetChartsRow
+		if err := rows.Scan(&i.ChartID, &i.ChartKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertImportedWorksheetMedia = `-- name: UpsertImportedWorksheetMedia :many
+INSERT INTO worksheet_media (course_id, name, kind, url, bucket, file_path)
+SELECT $1, n.name, n.kind,
+       NULLIF(n.url, ''), NULLIF(n.bucket, ''), NULLIF(n.file_path, '')
+FROM (
+    SELECT unnest($2::text[]) AS name,
+           unnest($3::text[]) AS kind,
+           unnest($4::text[]) AS url,
+           unnest($5::text[]) AS bucket,
+           unnest($6::text[]) AS file_path
+) AS n
+ON CONFLICT (course_id, name) DO UPDATE
+SET url = COALESCE(worksheet_media.url, EXCLUDED.url),
+    bucket = COALESCE(worksheet_media.bucket, EXCLUDED.bucket),
+    file_path = COALESCE(worksheet_media.file_path, EXCLUDED.file_path)
+RETURNING media_id, name
+`
+
+type UpsertImportedWorksheetMediaParams struct {
+	CourseID  int32    `json:"course_id"`
+	Names     []string `json:"names"`
+	Kinds     []string `json:"kinds"`
+	Urls      []string `json:"urls"`
+	Buckets   []string `json:"buckets"`
+	FilePaths []string `json:"file_paths"`
+}
+
+type UpsertImportedWorksheetMediaRow struct {
+	MediaID int32  `json:"media_id"`
+	Name    string `json:"name"`
+}
+
+// Create empty library rows for names the importer found. An existing row
+// keeps its file and link; the professor already filled it.
+func (q *Queries) UpsertImportedWorksheetMedia(ctx context.Context, arg UpsertImportedWorksheetMediaParams) ([]UpsertImportedWorksheetMediaRow, error) {
+	rows, err := q.db.Query(ctx, upsertImportedWorksheetMedia,
+		arg.CourseID,
+		arg.Names,
+		arg.Kinds,
+		arg.Urls,
+		arg.Buckets,
+		arg.FilePaths,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpsertImportedWorksheetMediaRow{}
+	for rows.Next() {
+		var i UpsertImportedWorksheetMediaRow
+		if err := rows.Scan(&i.MediaID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertImportedWorksheetPassages = `-- name: UpsertImportedWorksheetPassages :many
+INSERT INTO worksheet_passages (course_id, name, lines, language_code)
+SELECT $1, p.name, CAST(p.lines AS jsonb), $2
+FROM (
+    SELECT unnest($3::text[]) AS name,
+           unnest($4::text[]) AS lines
+) AS p
+ON CONFLICT (course_id, name) DO UPDATE
+SET lines = EXCLUDED.lines,
+    language_code = EXCLUDED.language_code
+RETURNING passage_id, name
+`
+
+type UpsertImportedWorksheetPassagesParams struct {
+	CourseID     int32    `json:"course_id"`
+	LanguageCode string   `json:"language_code"`
+	Names        []string `json:"names"`
+	Lines        []string `json:"lines"`
+}
+
+type UpsertImportedWorksheetPassagesRow struct {
+	PassageID int32  `json:"passage_id"`
+	Name      string `json:"name"`
+}
+
+func (q *Queries) UpsertImportedWorksheetPassages(ctx context.Context, arg UpsertImportedWorksheetPassagesParams) ([]UpsertImportedWorksheetPassagesRow, error) {
+	rows, err := q.db.Query(ctx, upsertImportedWorksheetPassages,
+		arg.CourseID,
+		arg.LanguageCode,
+		arg.Names,
+		arg.Lines,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UpsertImportedWorksheetPassagesRow{}
+	for rows.Next() {
+		var i UpsertImportedWorksheetPassagesRow
+		if err := rows.Scan(&i.PassageID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertWorksheetAIVerdict = `-- name: UpsertWorksheetAIVerdict :one

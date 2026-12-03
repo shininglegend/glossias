@@ -753,3 +753,120 @@ FROM (
 ) AS src
 ON CONFLICT (course_id, name) DO NOTHING
 RETURNING *;
+
+-- name: UpsertImportedWorksheetMedia :many
+-- Create empty library rows for names the importer found. An existing row
+-- keeps its file and link; the professor already filled it.
+INSERT INTO worksheet_media (course_id, name, kind, url, bucket, file_path)
+SELECT @course_id, n.name, n.kind,
+       NULLIF(n.url, ''), NULLIF(n.bucket, ''), NULLIF(n.file_path, '')
+FROM (
+    SELECT unnest(@names::text[]) AS name,
+           unnest(@kinds::text[]) AS kind,
+           unnest(@urls::text[]) AS url,
+           unnest(@buckets::text[]) AS bucket,
+           unnest(@file_paths::text[]) AS file_path
+) AS n
+ON CONFLICT (course_id, name) DO UPDATE
+SET url = COALESCE(worksheet_media.url, EXCLUDED.url),
+    bucket = COALESCE(worksheet_media.bucket, EXCLUDED.bucket),
+    file_path = COALESCE(worksheet_media.file_path, EXCLUDED.file_path)
+RETURNING media_id, name;
+
+-- name: UpsertImportedWorksheetPassages :many
+INSERT INTO worksheet_passages (course_id, name, lines, language_code)
+SELECT @course_id, p.name, CAST(p.lines AS jsonb), @language_code
+FROM (
+    SELECT unnest(@names::text[]) AS name,
+           unnest(@lines::text[]) AS lines
+) AS p
+ON CONFLICT (course_id, name) DO UPDATE
+SET lines = EXCLUDED.lines,
+    language_code = EXCLUDED.language_code
+RETURNING passage_id, name;
+
+-- name: UpsertImportedWorksheetCharts :many
+INSERT INTO worksheet_charts (course_id, chart_key, definition, answer_key)
+SELECT @course_id, c.chart_key, CAST(c.definition AS jsonb), CAST(c.answer_key AS jsonb)
+FROM (
+    SELECT unnest(@chart_keys::text[]) AS chart_key,
+           unnest(@definitions::text[]) AS definition,
+           unnest(@answer_keys::text[]) AS answer_key
+) AS c
+ON CONFLICT (course_id, chart_key) DO UPDATE
+SET definition = EXCLUDED.definition,
+    answer_key = EXCLUDED.answer_key
+RETURNING chart_id, chart_key;
+
+-- name: CreateImportedWorksheetItems :many
+-- Parents and their one level of children in one round trip. parent_client_id
+-- is empty for a top-level item. Positions are unique among siblings.
+WITH input AS (
+    SELECT
+        unnest(@client_ids::text[]) AS client_id,
+        unnest(@parent_client_ids::text[]) AS parent_client_id,
+        unnest(@positions::int[]) AS position,
+        unnest(@types::text[]) AS type,
+        unnest(@schema_versions::int[]) AS schema_version,
+        unnest(@configs::text[]) AS config,
+        unnest(@answer_keys::text[]) AS answer_key,
+        unnest(@points::text[]) AS points,
+        unnest(@gradings::text[]) AS grading,
+        unnest(@review_flags::text[]) AS review_flags,
+        unnest(@passage_ids::int[]) AS passage_id
+),
+parents AS (
+    INSERT INTO worksheet_items (
+        worksheet_id, parent_id, position, type, schema_version, config, answer_key,
+        points, grading, review_flags, passage_id
+    )
+    SELECT
+        @worksheet_id,
+        NULL,
+        u.position,
+        u.type,
+        u.schema_version,
+        CAST(u.config AS jsonb),
+        CAST(NULLIF(u.answer_key, '') AS jsonb),
+        CAST(u.points AS numeric),
+        u.grading,
+        CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
+        NULLIF(u.passage_id, 0)
+    FROM input AS u
+    WHERE u.parent_client_id = ''
+    RETURNING item_id, position
+),
+parent_map AS (
+    SELECT p.item_id, u.client_id
+    FROM parents AS p
+    JOIN input AS u ON u.position = p.position AND u.parent_client_id = ''
+),
+children AS (
+    INSERT INTO worksheet_items (
+        worksheet_id, parent_id, position, type, schema_version, config, answer_key,
+        points, grading, review_flags, passage_id
+    )
+    SELECT
+        @worksheet_id,
+        pm.item_id,
+        u.position,
+        u.type,
+        u.schema_version,
+        CAST(u.config AS jsonb),
+        CAST(NULLIF(u.answer_key, '') AS jsonb),
+        CAST(u.points AS numeric),
+        u.grading,
+        CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
+        NULLIF(u.passage_id, 0)
+    FROM input AS u
+    JOIN parent_map AS pm ON pm.client_id = u.parent_client_id
+    WHERE u.parent_client_id <> ''
+    RETURNING item_id, parent_id, position
+)
+SELECT pm.item_id, pm.client_id
+FROM parent_map AS pm
+UNION ALL
+SELECT c.item_id, u.client_id
+FROM children AS c
+JOIN input AS u ON u.position = c.position AND u.parent_client_id <> ''
+JOIN parent_map AS pm ON pm.item_id = c.parent_id AND pm.client_id = u.parent_client_id;

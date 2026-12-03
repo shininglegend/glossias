@@ -1,0 +1,1689 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"glossias/src/pkg/worksheets"
+
+	"golang.org/x/text/unicode/norm"
+)
+
+// errHebrewOnly is returned for a workbook with Greek and no Hebrew.
+var errHebrewOnly = fmt.Errorf("importer is Hebrew only")
+
+// Output is the drafts and cropped pictures from one or more documents.
+type Output struct {
+	Drafts []worksheets.ImportRequest
+	Files  map[string][]byte
+}
+
+// ReadOptions carries optional key documents and rendered page images.
+// Page images are named by worksheet code ("7.1.png") and are used when a
+// picture line has no embedded drawing. Key documents contribute red runs,
+// matched to worksheets by code.
+type ReadOptions struct {
+	Name  string
+	Keys  [][]byte
+	Pages map[string][]byte
+}
+
+// ReadWorkbook turns a Hebrew worksheet .docx into drafts that validate
+// against the item-type schemas. Weeks 1–6 are flagged needs_key and stored
+// without answer keys. Red runs are the typed keys for later weeks.
+func ReadWorkbook(docx []byte, opt ReadOptions) (Output, error) {
+	blocks, err := readDocx(docx)
+	if err != nil {
+		return Output{}, err
+	}
+	lines := linesOf(blocks)
+	for _, key := range opt.Keys {
+		keyBlocks, err := readDocx(key)
+		if err != nil {
+			return Output{}, fmt.Errorf("key: %w", err)
+		}
+		lines = overlayByCode(lines, linesOf(keyBlocks))
+	}
+	if err := rejectGreek(lines); err != nil {
+		return Output{}, err
+	}
+	sheets, charts := splitSections(lines, codeFromName(opt.Name))
+	out := Output{Files: map[string][]byte{}}
+	for _, sheet := range sheets {
+		draft, files := buildSheet(sheet, opt.Name, opt.Pages)
+		for k, v := range files {
+			out.Files[k] = v
+		}
+		out.Drafts = append(out.Drafts, draft)
+	}
+	if len(charts) > 0 {
+		out.Drafts = append(out.Drafts, worksheets.ImportRequest{Charts: charts})
+	}
+	if len(out.Drafts) == 0 {
+		return Output{}, fmt.Errorf("docx: no worksheet heading in %s", opt.Name)
+	}
+	return out, nil
+}
+
+type line struct {
+	style  string
+	runs   []run
+	images []docxImage
+	table  *docTable
+}
+
+func (l line) plain() string {
+	var b strings.Builder
+	for _, r := range l.runs {
+		b.WriteString(r.text)
+	}
+	return strings.TrimSpace(norm.NFC.String(b.String()))
+}
+
+func (l line) black() string {
+	var b strings.Builder
+	for _, r := range l.runs {
+		if !r.red {
+			b.WriteString(r.text)
+		}
+	}
+	return strings.TrimSpace(norm.NFC.String(b.String()))
+}
+
+func (l line) reds() []string {
+	var out []string
+	var cur strings.Builder
+	flush := func() {
+		s := strings.TrimSpace(norm.NFC.String(cur.String()))
+		if s != "" {
+			out = append(out, s)
+		}
+		cur.Reset()
+	}
+	for _, r := range l.runs {
+		if r.red {
+			cur.WriteString(r.text)
+			continue
+		}
+		flush()
+	}
+	flush()
+	return out
+}
+
+func linesOf(blocks []block) []line {
+	out := make([]line, 0, len(blocks))
+	for _, b := range blocks {
+		if b.para != nil {
+			out = append(out, line{style: b.para.style, runs: b.para.runs, images: b.para.images})
+		}
+		if b.table != nil {
+			out = append(out, line{table: b.table})
+		}
+	}
+	return out
+}
+
+type section struct {
+	code, title string
+	week, part  int
+	lines       []line
+}
+
+func splitSections(lines []line, fallback string) ([]section, []worksheets.ImportChart) {
+	var sheets []section
+	var charts []worksheets.ImportChart
+	var cur *section
+	var chart *chartAcc
+	flushChart := func() {
+		if chart == nil {
+			return
+		}
+		charts = append(charts, chart.chart())
+		chart = nil
+	}
+	for _, ln := range lines {
+		text := ln.plain()
+		if code, title, ok := worksheetHeading(text, ln); ok {
+			flushChart()
+			week, part := mustCode(code)
+			sheets = append(sheets, section{code: code, title: title, week: week, part: part})
+			cur = &sheets[len(sheets)-1]
+			continue
+		}
+		if n, title, ok := chartHeading(text); ok {
+			flushChart()
+			cur = nil
+			chart = &chartAcc{number: n, title: title, shape: shapeOf(text), binyan: binyanOf(text)}
+			continue
+		}
+		if chart != nil {
+			chart.add(ln)
+			continue
+		}
+		if cur == nil && fallback != "" && len(sheets) == 0 {
+			week, part := mustCode(fallback)
+			sheets = append(sheets, section{code: fallback, week: week, part: part})
+			cur = &sheets[len(sheets)-1]
+		}
+		if cur != nil {
+			cur.lines = append(cur.lines, ln)
+		}
+	}
+	flushChart()
+	return sheets, charts
+}
+
+func overlayByCode(blank, key []line) []line {
+	bSheets, _ := splitSections(blank, "")
+	kSheets, _ := splitSections(key, "")
+	by := map[string]section{}
+	for _, s := range kSheets {
+		by[s.code] = s
+	}
+	if len(by) == 0 {
+		return overlayLines(blank, key)
+	}
+	var out []line
+	for _, s := range bSheets {
+		out = append(out, line{runs: []run{{text: "Worksheet " + s.code + " (" + s.title + ")"}}})
+		lines := s.lines
+		if k, ok := by[s.code]; ok {
+			lines = overlayLines(lines, k.lines)
+		}
+		out = append(out, lines...)
+	}
+	return out
+}
+
+func overlayLines(blank, key []line) []line {
+	out := make([]line, len(blank))
+	copy(out, blank)
+	for i := range out {
+		if i >= len(key) {
+			break
+		}
+		reds := key[i].reds()
+		if len(reds) == 0 {
+			continue
+		}
+		kept := make([]run, 0, len(out[i].runs)+len(reds))
+		for _, r := range out[i].runs {
+			if !r.red {
+				kept = append(kept, r)
+			}
+		}
+		for _, red := range reds {
+			kept = append(kept, run{text: red, red: true})
+		}
+		out[i].runs = kept
+	}
+	return out
+}
+
+func rejectGreek(lines []line) error {
+	var he, gr int
+	for _, ln := range lines {
+		for _, r := range ln.plain() {
+			switch {
+			case isHebrew(r):
+				he++
+			case unicode.Is(unicode.Greek, r):
+				gr++
+			}
+		}
+	}
+	if gr > 0 && he == 0 {
+		return errHebrewOnly
+	}
+	return nil
+}
+
+var (
+	reWorksheet = regexp.MustCompile(`(?i)^worksheet\s+(\d+)\.(\d+)\b(?:\s*[\(\[]\s*(.*?)\s*[\)\]])?\s*$`)
+	reBareCode  = regexp.MustCompile(`^(\d+)\.(\d+)$`)
+	reChart     = regexp.MustCompile(`(?i)^0*(\d+)\s+verb answers\b(.*)$`)
+	rePoints    = regexp.MustCompile(`(?i)\s*\((\d+(?:\.\d+)?)\s*pts?\)`)
+	rePassage   = regexp.MustCompile(`(?i)^passage:?\s*(.*)$`)
+	rePair      = regexp.MustCompile(`^(.+?)\s+[-–—=]\s+(.+)$`)
+	reQuoted    = regexp.MustCompile(`"([^"]+)"|“([^”]+)”`)
+	reStory     = regexp.MustCompile(`(?i)\bstory\s+(\d{2}[a-c])\b`)
+	reCue       = regexp.MustCompile(`\b(1cs|1cp|2ms|2fs|2mp|2fp|3ms|3fs|3mp|3fp)\b`)
+	reMinutes   = regexp.MustCompile(`(?i)\b(\d+)\s+minutes?\b`)
+	reFileCode  = regexp.MustCompile(`(\d+)\.(\d+)`)
+)
+
+func worksheetHeading(text string, ln line) (string, string, bool) {
+	if len(ln.reds()) > 0 {
+		return "", "", false
+	}
+	if m := reWorksheet.FindStringSubmatch(text); m != nil {
+		return m[1] + "." + m[2], strings.TrimSpace(m[3]), true
+	}
+	if reBareCode.MatchString(text) {
+		return text, "", true
+	}
+	return "", "", false
+}
+
+func chartHeading(text string) (int, string, bool) {
+	m := reChart.FindStringSubmatch(text)
+	if m == nil {
+		return 0, "", false
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n, strings.TrimSpace(text), true
+}
+
+func codeFromName(name string) string {
+	m := reFileCode.FindStringSubmatch(name)
+	if m == nil {
+		return ""
+	}
+	return m[1] + "." + m[2]
+}
+
+func mustCode(code string) (int, int) {
+	week, part, err := worksheets.ParseCode(code)
+	if err != nil {
+		return 0, 0
+	}
+	return week, part
+}
+
+func shapeOf(text string) string {
+	low := strings.ToLower(text)
+	switch {
+	case strings.Contains(low, "yiqtol"):
+		return "yiqtol"
+	case strings.Contains(low, "qotel"), strings.Contains(low, "participle"):
+		return "qotel"
+	case strings.Contains(low, "qatal"):
+		return "qatal"
+	default:
+		return ""
+	}
+}
+
+func binyanOf(text string) string {
+	low := strings.ToLower(text)
+	for _, name := range []string{"hitpael", "hifil", "nifal", "piel", "pual", "hofal", "paal"} {
+		if strings.Contains(low, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+type chartAcc struct {
+	number        int
+	title         string
+	shape, binyan string
+	hints         []string
+	table         *docTable
+}
+
+func (c *chartAcc) add(ln line) {
+	if ln.table != nil && c.table == nil {
+		c.table = ln.table
+		return
+	}
+	text := ln.plain()
+	if text == "" {
+		return
+	}
+	if c.shape == "" {
+		c.shape = shapeOf(text)
+	}
+	if c.binyan == "" {
+		c.binyan = binyanOf(text)
+	}
+	if shapeOf(text) == "" && binyanOf(text) == "" {
+		c.hints = append(c.hints, text)
+	}
+}
+
+func (c *chartAcc) chart() worksheets.ImportChart {
+	shape, binyan := c.shape, c.binyan
+	if shape == "" {
+		shape = "qatal"
+	}
+	if binyan == "" {
+		binyan = "paal"
+	}
+	def := map[string]any{
+		"shape":  shape,
+		"binyan": binyan,
+		"source": c.title,
+	}
+	key := map[string]any{"cells": map[string]any{}}
+	if c.table != nil && len(c.table.rows) > 0 {
+		var cols, rows []string
+		header := c.table.rows[0]
+		for _, cell := range header[1:] {
+			label := firstNonEmpty(cell.text, cell.red)
+			if label != "" {
+				cols = append(cols, label)
+			}
+		}
+		cells := map[string]any{}
+		for _, row := range c.table.rows[1:] {
+			if len(row) == 0 {
+				continue
+			}
+			rowLabel := firstNonEmpty(row[0].text, row[0].red)
+			if rowLabel == "" {
+				continue
+			}
+			rows = append(rows, rowLabel)
+			for i, cell := range row[1:] {
+				if cell.red == "" || i >= len(cols) {
+					continue
+				}
+				cells[rowLabel+"/"+cols[i]] = map[string]any{"accepted": []string{cell.red}}
+			}
+		}
+		def["columns"] = cols
+		def["rows"] = rows
+		if len(c.hints) > 0 {
+			def["hints"] = c.hints
+		}
+		key["cells"] = cells
+	}
+	return worksheets.ImportChart{
+		Key:        fmt.Sprintf("%02d-%s-%s", c.number, binyan, shape),
+		Definition: mustRaw(def),
+		AnswerKey:  mustRaw(key),
+	}
+}
+
+func buildSheet(s section, source string, pages map[string][]byte) (worksheets.ImportRequest, map[string][]byte) {
+	b := &sheetBuilder{
+		code: s.code, title: s.title, week: s.week, part: s.part,
+		files: map[string][]byte{}, pages: pages,
+	}
+	b.consume(s.lines)
+	b.closeGroup()
+	b.flushPassage()
+	if len(b.items) == 0 {
+		b.items = append(b.items, fallbackItem("Imported worksheet "+s.code+"."))
+	}
+	ref := source
+	if ref == "" {
+		ref = s.code + ".docx"
+	}
+	req := worksheets.ImportRequest{
+		Worksheet: &worksheets.ImportWorksheet{
+			Code:           s.code,
+			Title:          s.title,
+			LanguageCode:   worksheets.LangHebrew,
+			ExpectedPoints: expectedPoints(s.week, s.part),
+			SourceRef:      ref + "#" + s.code,
+			Settings:       json.RawMessage(`{"feedback":"per_item","graded_marks":[]}`),
+		},
+		Items:    b.items,
+		Media:    b.media,
+		Passages: b.passages,
+	}
+	return req, b.files
+}
+
+func expectedPoints(week, part int) *float64 {
+	switch {
+	case week >= 7 && week <= 27:
+		return floatPtr(20)
+	case week == 28 && part == 1:
+		return floatPtr(6)
+	default:
+		return nil
+	}
+}
+
+func floatPtr(v float64) *float64 { return &v }
+
+type sheetBuilder struct {
+	code, title   string
+	week, part    int
+	items         []worksheets.ImportItem
+	media         []worksheets.ImportMedia
+	passages      []worksheets.ImportPassage
+	files         map[string][]byte
+	pages         map[string][]byte
+	seq           int
+	groupID       string
+	groupOpen     bool
+	inPassage     bool
+	passageStored bool
+	passageName   string
+	passageLines  []string
+	matchText     string
+	matchFlags    []string
+	matchPts      float64
+	matchPairs    [][2]string
+}
+
+func (b *sheetBuilder) nextID() string {
+	b.seq++
+	return fmt.Sprintf("%s-%d", strings.ReplaceAll(b.code, ".", "-"), b.seq)
+}
+
+func (b *sheetBuilder) consume(lines []line) {
+	for i := 0; i < len(lines); i++ {
+		ln := lines[i]
+		if ln.table != nil {
+			b.closeGroup()
+			b.add(fallbackItem(tableText(ln.table)))
+			continue
+		}
+		text := ln.plain()
+		if text == "" && len(ln.images) == 0 {
+			if b.inPassage {
+				b.inPassage = false
+				b.flushPassage()
+			}
+			continue
+		}
+		if m := rePassage.FindStringSubmatch(text); m != nil && len(ln.reds()) == 0 {
+			b.flushPassage()
+			b.passageStored = false
+			b.passageLines = nil
+			b.inPassage = true
+			b.passageName = "Passage " + b.code
+			if strings.TrimSpace(m[1]) != "" {
+				b.passageLines = append(b.passageLines, strings.TrimSpace(m[1]))
+			}
+			continue
+		}
+		if b.inPassage && !looksLikeItem(text) {
+			b.passageLines = append(b.passageLines, text)
+			continue
+		}
+		if b.inPassage {
+			b.inPassage = false
+			b.flushPassage()
+		}
+		if b.matchText != "" && rePair.MatchString(ln.black()) && len(ln.reds()) == 0 {
+			m := rePair.FindStringSubmatch(ln.black())
+			b.matchPairs = append(b.matchPairs, [2]string{strings.TrimSpace(m[1]), strings.TrimSpace(m[2])})
+			continue
+		}
+		b.flushMatch()
+		if strings.Contains(strings.ToLower(ln.black()), "draw a line") && len(ln.images) == 0 {
+			_, pts, _ := takePoints(ln.black())
+			fixed, flagged := applyTyposToLine(b.code, ln)
+			b.matchText = strings.TrimSpace(stripPointRuns(fixed).black())
+			b.matchPts = pts
+			b.matchFlags = nil
+			if flagged {
+				b.matchFlags = []string{"source_typo"}
+			}
+			continue
+		}
+		if len(ln.images) > 0 || (len(b.pages) > 0 && pageImage(b.pages, b.code) != nil && pictureLine(text)) {
+			b.closeGroup()
+			b.openGroup(ln)
+			if strings.TrimSpace(ln.black()) != "" && questionText(ln.black()) {
+				child := b.itemFrom(ln)
+				child.ParentClientID = b.groupID
+				b.items = append(b.items, child)
+			}
+			continue
+		}
+		item := b.itemFrom(ln)
+		if b.groupOpen && (item.Type == worksheets.TypeResponse || item.Type == worksheets.TypeCloze || item.Type == worksheets.TypeChoice) {
+			item.ParentClientID = b.groupID
+			b.items = append(b.items, item)
+			continue
+		}
+		b.closeGroup()
+		b.add(item)
+	}
+	b.flushMatch()
+}
+
+func (b *sheetBuilder) add(it worksheets.ImportItem) {
+	if it.ClientID == "" {
+		it.ClientID = b.nextID()
+	}
+	b.items = append(b.items, it)
+}
+
+func (b *sheetBuilder) itemFrom(ln line) worksheets.ImportItem {
+	raw := ln.plain()
+	_, points, _ := takePoints(ln.black())
+	ln, flagged := applyTyposToLine(b.code, ln)
+	ln = stripPointRuns(ln)
+	text := strings.TrimSpace(ln.black())
+	if text == "" {
+		text = " "
+	}
+	flags := []string{}
+	if flagged {
+		flags = append(flags, "source_typo")
+	}
+	it := classify(b, text, points, flags, ln)
+	it.ClientID = b.nextID()
+	it = finish(b.week, it, raw)
+	b.noteMedia(text, it.Type)
+	return it
+}
+
+func classify(b *sheetBuilder, text string, points float64, flags []string, ln line) worksheets.ImportItem {
+	low := strings.ToLower(text)
+	switch {
+	case strings.HasPrefix(text, "=") || headingStyle(ln.style):
+		return instructionItem(strings.TrimSpace(strings.TrimPrefix(text, "=")), flags)
+	case strings.Contains(low, "speed-read") || strings.Contains(low, "speed read") || (strings.Contains(low, "min") && strings.Contains(low, "sec")):
+		return durationItem(b, text, points, flags)
+	case strings.Contains(low, "trace") || strings.Contains(low, "handwriting") || strings.Contains(low, "alef-bet") || strings.Contains(low, "alef bet"):
+		return printItem(b, text, points, flags, ln)
+	case braceOf(text) != "":
+		return choiceBrace(text, points, flags, ln.reds())
+	case isMC(text):
+		return choiceMC(text, points, flags, ln.reds())
+	case strings.Contains(low, "draw a line"):
+		return responseItem(text, points, flags, nil, 0)
+	case strings.Contains(low, "fill in the") && (strings.Contains(low, "qatal") || strings.Contains(low, "yiqtol") || strings.Contains(low, "qotel") || strings.Contains(low, "participle") || strings.Contains(low, "chart")):
+		return gridItem(text, points, flags)
+	case strings.Contains(low, "find the") || strings.Contains(low, "find a "):
+		return findItem(b, text, points, flags, ln.reds())
+	case isTask(low):
+		return taskItem(b, text, points, flags)
+	case strings.Contains(text, "[[") || strings.Contains(text, "____") || strings.Contains(text, "__") || (strings.Contains(text, "|") && strings.Contains(text, "(")):
+		return clozeItem(text, points, flags, ln)
+	default:
+		return responseItem(text, points, flags, ln.reds(), b.week)
+	}
+}
+
+func finish(week int, it worksheets.ImportItem, raw string) worksheets.ImportItem {
+	it = applyWeek(week, it)
+	if itemValid(it) {
+		return it
+	}
+	if it.Type != worksheets.TypeResponse {
+		retry := applyWeek(week, responseItem(raw, it.Points, it.ReviewFlags, nil, week))
+		if itemValid(retry) {
+			return retry
+		}
+	}
+	return fallbackItem(raw)
+}
+
+func applyWeek(week int, it worksheets.ImportItem) worksheets.ImportItem {
+	switch it.Type {
+	case worksheets.TypeInstruction, worksheets.TypeTask, worksheets.TypeDuration, worksheets.TypePrint, worksheets.TypeGroup:
+		it.AnswerKey = nil
+	}
+	if it.Type == worksheets.TypeInstruction {
+		it.Points = 0
+	}
+	if week <= 6 && keyed(it.Type) {
+		it.AnswerKey = nil
+		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
+	}
+	return it
+}
+
+func keyed(itemType string) bool {
+	switch itemType {
+	case worksheets.TypeResponse, worksheets.TypeCloze, worksheets.TypeChoice, worksheets.TypeMatch, worksheets.TypeGrid, worksheets.TypeSelect:
+		return true
+	default:
+		return false
+	}
+}
+
+func itemValid(it worksheets.ImportItem) bool {
+	return worksheets.ValidateItem(worksheets.Item{
+		Type:          it.Type,
+		SchemaVersion: it.SchemaVersion,
+		Config:        it.Config,
+		AnswerKey:     it.AnswerKey,
+		Points:        it.Points,
+		Grading:       it.Grading,
+		ReviewFlags:   it.ReviewFlags,
+	}) == nil
+}
+
+func fallbackItem(raw string) worksheets.ImportItem {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		text = "Unparsed item."
+	}
+	return worksheets.ImportItem{
+		Type:        worksheets.TypeInstruction,
+		Grading:     worksheets.GradingNone,
+		ReviewFlags: []string{"low_confidence"},
+		Config:      mustRaw(map[string]any{"prompt": richText(text)}),
+	}
+}
+
+func instructionItem(text string, flags []string) worksheets.ImportItem {
+	if text == "" {
+		text = "Instructions."
+	}
+	return worksheets.ImportItem{
+		Type:        worksheets.TypeInstruction,
+		Grading:     worksheets.GradingNone,
+		ReviewFlags: flags,
+		Config:      mustRaw(map[string]any{"prompt": richText(text)}),
+	}
+}
+
+func durationItem(b *sheetBuilder, text string, points float64, flags []string) worksheets.ImportItem {
+	cfg := map[string]any{"prompt": richText(text)}
+	if m := reStory.FindStringSubmatch(text); m != nil {
+		cfg["pair_key"] = m[1]
+		b.addMedia("Story "+m[1]+" Audio", "audio", "")
+	}
+	return worksheets.ImportItem{
+		Type: worksheets.TypeDuration, Points: points, Grading: worksheets.GradingCompletion,
+		ReviewFlags: flags, Config: mustRaw(cfg),
+	}
+}
+
+func printItem(b *sheetBuilder, text string, points float64, flags []string, ln line) worksheets.ImportItem {
+	url := "workbook/" + b.code + "/print.png"
+	if len(ln.images) > 0 && len(ln.images[0].data) > 0 {
+		url = b.storeImage(ln.images[0], "print")
+	}
+	return worksheets.ImportItem{
+		Type: worksheets.TypePrint, Points: points, Grading: worksheets.GradingCompletion,
+		ReviewFlags: flags,
+		Config:      mustRaw(map[string]any{"prompt": richText(text), "pages": []any{map[string]any{"url": url}}}),
+	}
+}
+
+func taskItem(b *sheetBuilder, text string, points float64, flags []string) worksheets.ImportItem {
+	names := mediaNames(text)
+	kind := mediaKind(text, "")
+	checks := make([]any, 0, max(1, len(names)))
+	if len(names) == 0 {
+		names = []string{shortLabel(text)}
+	}
+	for i, name := range names {
+		b.addMedia(name, mediaKind(text, name), "")
+		label := []any{map[string]any{"type": "text", "text": text, "lang": "en"}}
+		if name != text {
+			label = []any{
+				map[string]any{"type": "text", "text": taskVerb(text, i) + " ", "lang": "en"},
+				map[string]any{"type": "link", "target": "media", "name": name},
+			}
+		}
+		checks = append(checks, map[string]any{
+			"id":    fmt.Sprintf("box%d", i+1),
+			"label": map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": label}}},
+		})
+	}
+	if len(names) > 0 && kind == "video" {
+		flags = addFlag(flags, "media_missing")
+	}
+	flags = addFlag(flags, "media_missing")
+	return worksheets.ImportItem{
+		Type: worksheets.TypeTask, Points: points, Grading: worksheets.GradingCompletion,
+		ReviewFlags: flags,
+		Config:      mustRaw(map[string]any{"boxes": len(checks), "checks": checks}),
+	}
+}
+
+func choiceBrace(text string, points float64, flags []string, reds []string) worksheets.ImportItem {
+	brace := braceOf(text)
+	statement := strings.TrimSpace(strings.Replace(text, "{"+brace+"}", "", 1))
+	if statement == "" {
+		statement = "True or false."
+	}
+	parts := splitOptions(brace)
+	options := make([]any, 0, len(parts))
+	var correct []string
+	for i, part := range parts {
+		star := strings.Contains(part, "*")
+		label := strings.TrimSpace(strings.ReplaceAll(part, "*", ""))
+		id := optionID(label, i)
+		options = append(options, map[string]any{"id": id, "content": richText(label)})
+		if star || redMatches(label, reds) {
+			correct = append(correct, id)
+		}
+	}
+	if len(options) < 2 {
+		return responseItem(text, points, flags, reds, 7)
+	}
+	it := worksheets.ImportItem{
+		Type: worksheets.TypeChoice, Points: points, Grading: worksheets.GradingAuto,
+		ReviewFlags: flags,
+		Config: mustRaw(map[string]any{
+			"prompt": richText(statement), "multi": len(correct) > 1, "layout": "toggle", "shuffle": false,
+			"options": options,
+		}),
+	}
+	if len(correct) > 0 {
+		it.AnswerKey = mustRaw(map[string]any{"correct": correct})
+	} else {
+		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
+	}
+	return it
+}
+
+func choiceMC(text string, points float64, flags []string, reds []string) worksheets.ImportItem {
+	prompt, optionsText := splitMC(text)
+	parts := splitOptions(optionsText)
+	options := make([]any, 0, len(parts))
+	var correct []string
+	for i, part := range parts {
+		star := strings.Contains(part, "*")
+		label := strings.TrimSpace(strings.ReplaceAll(part, "*", ""))
+		id := fmt.Sprintf("o%d", i+1)
+		options = append(options, map[string]any{"id": id, "content": richText(label)})
+		if star || redMatches(label, reds) {
+			correct = append(correct, id)
+		}
+	}
+	it := worksheets.ImportItem{
+		Type: worksheets.TypeChoice, Points: points, Grading: worksheets.GradingAuto,
+		ReviewFlags: flags,
+		Config: mustRaw(map[string]any{
+			"prompt": richText(prompt), "multi": len(correct) > 1, "layout": "list", "shuffle": false,
+			"options": options,
+		}),
+	}
+	if len(correct) > 0 {
+		it.AnswerKey = mustRaw(map[string]any{"correct": correct})
+	} else {
+		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
+	}
+	return it
+}
+
+func gridItem(text string, points float64, flags []string) worksheets.ImportItem {
+	shape := shapeOf(text)
+	if shape == "" {
+		shape = "qatal"
+	}
+	num := 7
+	if m := regexp.MustCompile(`(\d{1,2})`).FindStringSubmatch(text); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil && n >= 1 && n <= 28 {
+			num = n
+		}
+	}
+	verbs := hebrewTokens(text)
+	if len(verbs) == 0 {
+		verbs = []string{"row1"}
+	}
+	return worksheets.ImportItem{
+		Type: worksheets.TypeGrid, Points: points, Grading: worksheets.GradingAuto,
+		ReviewFlags: flags,
+		Config: mustRaw(map[string]any{
+			"prompt": richText(text),
+			"chart_ref": map[string]any{
+				"chart_key": fmt.Sprintf("%02d-%s-%s", num, "paal", shape),
+				"rows":      verbs,
+			},
+		}),
+	}
+}
+
+func findItem(b *sheetBuilder, text string, points float64, flags []string, reds []string) worksheets.ImportItem {
+	if b.passageName == "" || len(b.passageLines) == 0 {
+		return responseItem(text, points, flags, reds, b.week)
+	}
+	unit := "word"
+	if strings.Contains(strings.ToLower(text), "line") {
+		unit = "line"
+	}
+	it := worksheets.ImportItem{
+		Type: worksheets.TypeSelect, Points: points, Grading: worksheets.GradingAuto,
+		ReviewFlags: flags, PassageName: b.passageName,
+		Config: mustRaw(map[string]any{
+			"prompt": richText(text), "unit": unit, "max_selections": 1,
+			"labels": []any{map[string]any{"id": "form", "name": "form"}},
+		}),
+	}
+	if len(reds) > 0 {
+		it.AnswerKey = mustRaw(map[string]any{
+			"credit": "all_or_nothing",
+			"targets": []any{map[string]any{
+				"label": "form", "units": []int{tokenIndex(b.passageLines, reds[0])}, "text": reds[0],
+			}},
+		})
+	} else {
+		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
+	}
+	return it
+}
+
+func clozeItem(text string, points float64, flags []string, ln line) worksheets.ImportItem {
+	pieces, answers := clozePieces(ln)
+	if len(answers) == 0 {
+		return responseItem(text, points, flags, ln.reds(), 7)
+	}
+	paras := clozeParas(pieces)
+	blanks := map[string]any{}
+	for i, ans := range answers {
+		blanks[fmt.Sprintf("b%d", i+1)] = map[string]any{"accepted": []string{ans}}
+	}
+	it := worksheets.ImportItem{
+		Type: worksheets.TypeCloze, Points: points, Grading: worksheets.GradingAuto,
+		ReviewFlags: flags,
+		Config:      mustRaw(map[string]any{"prompt": map[string]any{"type": "doc", "content": paras}}),
+		AnswerKey:   mustRaw(map[string]any{"credit": "all_or_nothing", "blanks": blanks}),
+	}
+	if cue := personCue(text); cue != "" {
+		var cfg map[string]any
+		_ = json.Unmarshal(it.Config, &cfg)
+		cfg["person_cue"] = cue
+		it.Config = mustRaw(cfg)
+	}
+	return it
+}
+
+func responseItem(text string, points float64, flags []string, reds []string, week int) worksheets.ImportItem {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return worksheets.ImportItem{Type: worksheets.TypeResponse, Points: points, Grading: worksheets.GradingAuto, ReviewFlags: flags, Config: json.RawMessage(`{}`)}
+	}
+	lang, size, grading := answerLanguage(text)
+	cfg := map[string]any{
+		"prompt":   richText(text),
+		"language": lang,
+		"size":     size,
+	}
+	if cue := personCue(text); cue != "" {
+		cfg["person_cue"] = cue
+	}
+	if sec := timerSeconds(text); sec > 0 && size == "paragraph" {
+		cfg["timer_seconds"] = sec
+	}
+	it := worksheets.ImportItem{
+		Type: worksheets.TypeResponse, Points: points, Grading: grading,
+		ReviewFlags: flags, Config: mustRaw(cfg),
+	}
+	joined := strings.TrimSpace(strings.Join(reds, " "))
+	if joined != "" && week > 6 {
+		if grading == worksheets.GradingAI || grading == worksheets.GradingTeacher {
+			it.AnswerKey = mustRaw(map[string]any{"reference": joined})
+		} else {
+			it.AnswerKey = mustRaw(map[string]any{"accepted": []string{joined}})
+		}
+	}
+	return it
+}
+
+func (b *sheetBuilder) openGroup(ln line) {
+	img := docxImage{}
+	if len(ln.images) > 0 {
+		img = ln.images[0]
+	} else if raw := pageImage(b.pages, b.code); raw != nil {
+		img.data = raw
+		img.descr = "Rendered page"
+	}
+	n := b.seq + 1
+	file := b.storeImage(img, fmt.Sprintf("picture-%d", n))
+	facts := pictureFacts(img, ln.black())
+	name := fmt.Sprintf("%s picture %d", b.code, n)
+	b.addMedia(name, "image", file)
+	id := b.nextID()
+	b.groupID = id
+	b.groupOpen = true
+	b.items = append(b.items, worksheets.ImportItem{
+		ClientID: id, Type: worksheets.TypeGroup, Grading: worksheets.GradingNone,
+		ImageMediaName: name,
+		ReviewFlags:    []string{"crop_check"},
+		Config: mustRaw(map[string]any{
+			"scoring": "sum", "layout": "sticky", "picture_facts": facts,
+			"stimulus": map[string]any{"type": "doc", "content": []any{map[string]any{
+				"type": "paragraph",
+				"content": []any{map[string]any{
+					"type": "media", "kind": "image", "url": file, "alt": facts,
+				}},
+			}}},
+		}),
+	})
+}
+
+func (b *sheetBuilder) closeGroup() { b.groupOpen = false }
+
+func (b *sheetBuilder) flushPassage() {
+	b.inPassage = false
+	if b.passageStored || b.passageName == "" || len(b.passageLines) == 0 {
+		return
+	}
+	lines := make([]any, len(b.passageLines))
+	for i, text := range b.passageLines {
+		lines[i] = map[string]any{"label": strconv.Itoa(i + 1), "text": text, "tokens": strings.Fields(text)}
+	}
+	b.passages = append(b.passages, worksheets.ImportPassage{Name: b.passageName, Lines: mustRaw(lines)})
+	b.passageStored = true
+}
+
+func (b *sheetBuilder) flushMatch() {
+	if b.matchText == "" {
+		return
+	}
+	text, pts, flags, pairs := b.matchText, b.matchPts, b.matchFlags, b.matchPairs
+	b.matchText, b.matchFlags, b.matchPairs = "", nil, nil
+	b.matchPts = 0
+	if len(pairs) == 0 {
+		b.add(finish(b.week, responseItem(text, pts, flags, nil, b.week), text))
+		return
+	}
+	left := make([]any, len(pairs))
+	right := make([]any, len(pairs))
+	linked := map[string]string{}
+	for j, pair := range pairs {
+		lid, rid := fmt.Sprintf("l%d", j+1), fmt.Sprintf("r%d", j+1)
+		left[j] = map[string]any{"id": lid, "content": richText(pair[0])}
+		right[j] = map[string]any{"id": rid, "content": richText(pair[1])}
+		linked[lid] = rid
+	}
+	it := worksheets.ImportItem{
+		ClientID: b.nextID(), Type: worksheets.TypeMatch, Points: pts, Grading: worksheets.GradingAuto,
+		ReviewFlags: flags,
+		Config: mustRaw(map[string]any{
+			"prompt":  richText(text),
+			"shuffle": []any{"left", "right"},
+			"columns": []any{
+				column("left", "Letter", left),
+				column("right", "Name", right),
+			},
+		}),
+	}
+	if b.week > 6 {
+		it.AnswerKey = mustRaw(map[string]any{"pairs": linked})
+	} else {
+		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
+	}
+	b.add(finish(b.week, it, text))
+}
+
+func (b *sheetBuilder) storeImage(img docxImage, label string) string {
+	file := fmt.Sprintf("worksheets/%s/%s.png", b.code, label)
+	if len(img.data) > 0 {
+		b.files[file] = img.data
+	}
+	return file
+}
+
+func (b *sheetBuilder) addMedia(name, kind, filePath string) {
+	name = strings.Trim(strings.TrimSpace(name), `"'`)
+	if name == "" {
+		return
+	}
+	for _, m := range b.media {
+		if m.Name == name {
+			return
+		}
+	}
+	b.media = append(b.media, worksheets.ImportMedia{Name: name, Kind: kind, FilePath: filePath})
+}
+
+func (b *sheetBuilder) noteMedia(text, itemType string) {
+	if itemType == worksheets.TypeTask {
+		return
+	}
+	for _, name := range mediaNames(text) {
+		b.addMedia(name, mediaKind(text, name), "")
+	}
+}
+
+func pictureFacts(img docxImage, nearby string) string {
+	var b strings.Builder
+	if s := strings.TrimSpace(img.descr); s != "" {
+		b.WriteString(s)
+		b.WriteString(". ")
+	}
+	if img.width > 0 {
+		fmt.Fprintf(&b, "Cropped picture, %d×%d px. ", img.width, img.height)
+	} else {
+		b.WriteString("Embedded picture. ")
+	}
+	if s := strings.TrimSpace(nearby); s != "" {
+		if len(s) > 160 {
+			s = s[:160]
+		}
+		fmt.Fprintf(&b, "Nearby text: %s. ", s)
+	}
+	b.WriteString("Confirm who is shown, what they hold, which objects have arrows, and whether a negation circle is present.")
+	return b.String()
+}
+
+func pageImage(pages map[string][]byte, code string) []byte {
+	if pages == nil {
+		return nil
+	}
+	for _, key := range []string{code + ".png", code + ".jpg", code + "-p1.png"} {
+		if raw := pages[key]; len(raw) > 0 {
+			return raw
+		}
+	}
+	return nil
+}
+
+func pictureLine(text string) bool {
+	low := strings.ToLower(text)
+	return strings.Contains(low, "[picture]") || strings.Contains(low, "picture:")
+}
+
+func questionText(text string) bool {
+	if strings.Contains(text, "?") || hasHebrew(text) {
+		return true
+	}
+	_, _, ok := takePoints(text)
+	return ok
+}
+
+func looksLikeItem(text string) bool {
+	low := strings.ToLower(text)
+	if rePoints.MatchString(text) || strings.HasPrefix(text, "=") {
+		return true
+	}
+	for _, word := range []string{"watch", "listen", "speed-read", "speed read", "find the", "find a ", "fill in", "trace", "draw a line", "learn "} {
+		if strings.Contains(low, word) {
+			return true
+		}
+	}
+	return braceOf(text) != "" || isMC(text)
+}
+
+func isTask(low string) bool {
+	return strings.Contains(low, "watch") || strings.Contains(low, "listen") ||
+		strings.Contains(low, "flashcard") || strings.Contains(low, "learn ") ||
+		strings.Contains(low, "next lecture")
+}
+
+func headingStyle(style string) bool {
+	return strings.Contains(strings.ToLower(style), "heading")
+}
+
+func takePoints(s string) (string, float64, bool) {
+	ms := rePoints.FindAllStringSubmatch(s, -1)
+	if len(ms) == 0 {
+		return strings.TrimSpace(s), 0, false
+	}
+	n, _ := strconv.ParseFloat(ms[len(ms)-1][1], 64)
+	cleaned := strings.Join(strings.Fields(rePoints.ReplaceAllString(s, " ")), " ")
+	return cleaned, n, true
+}
+
+func answerLanguage(text string) (string, string, string) {
+	low := strings.ToLower(text)
+	switch {
+	case strings.Contains(low, "in english"), strings.Contains(low, "interpretation"),
+		strings.Contains(low, "essay"), strings.Contains(low, "logos"):
+		return "en", "paragraph", worksheets.GradingAI
+	case strings.Contains(low, "retell"), strings.Contains(low, "composition"):
+		return "target", "paragraph", worksheets.GradingAI
+	case strings.Contains(low, "sound"), strings.Contains(low, "transliterat"):
+		return "translit", "word", worksheets.GradingAuto
+	case strings.Contains(low, "how many"), strings.Contains(low, "count"):
+		return "number", "word", worksheets.GradingAuto
+	default:
+		if len(strings.Fields(text)) <= 6 {
+			return "target", "word", worksheets.GradingAuto
+		}
+		return "target", "sentence", worksheets.GradingAutoThenAI
+	}
+}
+
+func timerSeconds(text string) int {
+	m := reMinutes.FindStringSubmatch(text)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	if n < 1 {
+		return 0
+	}
+	return n * 60
+}
+
+func personCue(text string) string {
+	m := reCue.FindStringSubmatch(text)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+func braceOf(text string) string {
+	start := strings.IndexByte(text, '{')
+	end := strings.IndexByte(text, '}')
+	if start < 0 || end <= start {
+		return ""
+	}
+	inner := text[start+1 : end]
+	flat := stripMarks(inner)
+	if strings.Contains(flat, "אמת") && strings.Contains(flat, "שקר") {
+		return inner
+	}
+	low := strings.ToLower(inner)
+	if strings.Contains(low, "emet") && strings.Contains(low, "sheker") {
+		return inner
+	}
+	return ""
+}
+
+func isMC(text string) bool {
+	if braceOf(text) != "" || !strings.Contains(text, "/") {
+		return false
+	}
+	if !strings.Contains(text, "*") && !strings.Contains(text, "?") {
+		return false
+	}
+	return len(splitOptions(afterPrompt(text))) >= 2
+}
+
+func afterPrompt(text string) string {
+	if i := strings.Index(text, "?"); i >= 0 {
+		return strings.TrimSpace(text[i+1:])
+	}
+	if i := strings.Index(text, "/"); i >= 0 {
+		// include the option before the slash
+		head := text[:i]
+		if sp := strings.LastIndex(head, " "); sp >= 0 {
+			return strings.TrimSpace(text[sp+1:])
+		}
+	}
+	return text
+}
+
+func splitMC(text string) (string, string) {
+	opts := afterPrompt(text)
+	prompt := strings.TrimSpace(strings.TrimSuffix(text, opts))
+	prompt = strings.TrimSpace(strings.TrimSuffix(prompt, "?"))
+	if !strings.HasSuffix(strings.TrimSpace(text[:max(0, len(text)-len(opts))]), "?") && strings.Contains(text, "?") {
+		prompt = strings.TrimSpace(text[:strings.Index(text, "?")+1])
+		opts = strings.TrimSpace(text[len(prompt):])
+	}
+	if strings.Contains(text, "?") {
+		prompt = strings.TrimSpace(text[:strings.Index(text, "?")+1])
+		opts = strings.TrimSpace(text[len(prompt):])
+	}
+	if prompt == "" {
+		prompt = "Choose one."
+	}
+	return prompt, opts
+}
+
+func splitOptions(s string) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	parts := regexp.MustCompile(`\s*[/\\]\s*`).Split(s, -1)
+	var out []string
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func optionID(label string, i int) string {
+	flat := stripMarks(label)
+	switch {
+	case strings.Contains(flat, "אמת"), strings.Contains(strings.ToLower(label), "emet"):
+		return "emet"
+	case strings.Contains(flat, "שקר"), strings.Contains(strings.ToLower(label), "sheker"):
+		return "sheker"
+	default:
+		return fmt.Sprintf("o%d", i+1)
+	}
+}
+
+func redMatches(label string, reds []string) bool {
+	want := stripMarks(strings.TrimSpace(strings.ReplaceAll(label, "*", "")))
+	for _, red := range reds {
+		if stripMarks(red) == want {
+			return true
+		}
+	}
+	return false
+}
+
+type piece struct {
+	speaker string
+	text    string
+	blank   bool
+	answer  string
+}
+
+func clozePieces(ln line) ([]piece, []string) {
+	var pieces []piece
+	var answers []string
+	var speaker string
+	addText := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		if m := regexp.MustCompile(`^\(([^)]+)\)\s*(.*)$`).FindStringSubmatch(s); m != nil && (hasHebrew(m[1]) || len(m[1]) < 40) {
+			speaker = m[1]
+			s = strings.TrimSpace(m[2])
+		}
+		for {
+			i := strings.Index(s, "[[")
+			j := strings.Index(s, "]]")
+			u := strings.Index(s, "__")
+			switch {
+			case i >= 0 && j > i && (u < 0 || i <= u):
+				if pre := strings.TrimSpace(s[:i]); pre != "" {
+					pieces = append(pieces, piece{speaker: speaker, text: pre})
+					speaker = ""
+				}
+				answers = append(answers, strings.TrimSpace(s[i+2:j]))
+				pieces = append(pieces, piece{blank: true, answer: answers[len(answers)-1]})
+				s = s[j+2:]
+			case u >= 0:
+				if pre := strings.TrimSpace(s[:u]); pre != "" {
+					pieces = append(pieces, piece{speaker: speaker, text: pre})
+					speaker = ""
+				}
+				k := u
+				for k < len(s) && s[k] == '_' {
+					k++
+				}
+				pieces = append(pieces, piece{blank: true})
+				answers = append(answers, "")
+				s = s[k:]
+			default:
+				if strings.TrimSpace(s) != "" {
+					pieces = append(pieces, piece{speaker: speaker, text: strings.TrimSpace(s)})
+				}
+				return
+			}
+		}
+	}
+	redI := 0
+	reds := ln.reds()
+	for _, r := range ln.runs {
+		if r.red {
+			ans := ""
+			if redI < len(reds) {
+				ans = reds[redI]
+				redI++
+			}
+			if ans == "" {
+				ans = strings.TrimSpace(r.text)
+			}
+			answers = append(answers, ans)
+			pieces = append(pieces, piece{blank: true, answer: ans})
+			continue
+		}
+		parts := strings.Split(r.text, "|")
+		for i, part := range parts {
+			if i > 0 {
+				speaker = ""
+			}
+			addText(part)
+		}
+	}
+	// Fill underscore blanks from leftover reds, in order.
+	ri := 0
+	filled := make([]string, 0, len(answers))
+	for i := range pieces {
+		if !pieces[i].blank {
+			continue
+		}
+		if pieces[i].answer == "" && ri < len(reds) {
+			pieces[i].answer = reds[ri]
+			ri++
+		}
+		if pieces[i].answer != "" {
+			filled = append(filled, pieces[i].answer)
+		}
+	}
+	if len(filled) == 0 {
+		return nil, nil
+	}
+	return pieces, filled
+}
+
+func clozeParas(pieces []piece) []any {
+	var paras []any
+	var cur []any
+	var curSpeaker string
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		paras = append(paras, map[string]any{"type": "paragraph", "content": cur})
+		cur = nil
+	}
+	blankN := 0
+	for _, p := range pieces {
+		if p.speaker != "" && p.speaker != curSpeaker {
+			flush()
+			curSpeaker = p.speaker
+			cur = append(cur, map[string]any{"type": "speaker", "name": p.speaker})
+		}
+		if p.blank {
+			blankN++
+			cur = append(cur, map[string]any{"type": "blank", "id": fmt.Sprintf("b%d", blankN), "width": "medium"})
+			continue
+		}
+		cur = append(cur, textNodes(p.text)...)
+	}
+	flush()
+	if len(paras) == 0 {
+		paras = append(paras, map[string]any{"type": "paragraph", "content": []any{
+			map[string]any{"type": "blank", "id": "b1", "width": "medium"},
+		}})
+	}
+	return paras
+}
+
+func column(id, label string, entries []any) map[string]any {
+	if entries == nil {
+		entries = []any{}
+	}
+	return map[string]any{
+		"id": id,
+		"label": map[string]any{"type": "doc", "content": []any{map[string]any{
+			"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": label, "lang": "en"}},
+		}}},
+		"entries": entries,
+	}
+}
+
+func mediaNames(text string) []string {
+	var out []string
+	seen := map[string]struct{}{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return
+		}
+		if _, ok := seen[s]; ok {
+			return
+		}
+		seen[s] = struct{}{}
+		out = append(out, s)
+	}
+	for _, m := range reQuoted.FindAllStringSubmatch(text, -1) {
+		if m[1] != "" {
+			add(m[1])
+		} else {
+			add(m[2])
+		}
+	}
+	for _, m := range regexp.MustCompile(`(?i)\b(\d{2}[a-c]?\s+verb answers)\b`).FindAllStringSubmatch(text, -1) {
+		add(m[1])
+	}
+	for _, m := range regexp.MustCompile(`(?i)\b((?:puppet )?story\s+\d{2}[a-c](?:\s+audio)?(?:\s+video)?)\b`).FindAllStringSubmatch(text, -1) {
+		add(m[1])
+	}
+	for _, m := range regexp.MustCompile(`(?i)\b(chapter\s+\d{1,2}(?:\.\d+)?)\b`).FindAllStringSubmatch(text, -1) {
+		add(m[1])
+	}
+	return out
+}
+
+func mediaKind(line, name string) string {
+	low := strings.ToLower(line + " " + name)
+	switch {
+	case strings.Contains(low, "audio"), strings.Contains(low, "listen"), strings.Contains(low, "verb answers"):
+		return "audio"
+	case strings.Contains(low, "flashcard"), strings.Contains(low, "chapter"), strings.Contains(low, "deck"):
+		return "flashcards"
+	case strings.Contains(low, "reading"):
+		return "reading"
+	default:
+		return "video"
+	}
+}
+
+func taskVerb(text string, i int) string {
+	low := strings.ToLower(text)
+	if i == 0 && strings.Contains(low, "watch") {
+		return "Watch"
+	}
+	if strings.Contains(low, "listen") {
+		return "Listen to"
+	}
+	if strings.Contains(low, "learn") || strings.Contains(low, "flashcard") {
+		return "Learn"
+	}
+	return "Open"
+}
+
+func shortLabel(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if len(text) > 80 {
+		return text[:80]
+	}
+	return text
+}
+
+func hebrewTokens(text string) []string {
+	var out []string
+	for _, field := range strings.Fields(text) {
+		if hasHebrew(field) {
+			out = append(out, strings.Trim(field, ":,.;"))
+		}
+	}
+	return out
+}
+
+func tokenIndex(lines []string, word string) int {
+	want := stripMarks(word)
+	n := 0
+	for _, line := range lines {
+		for _, tok := range strings.Fields(line) {
+			if stripMarks(tok) == want {
+				return n
+			}
+			n++
+		}
+	}
+	return 0
+}
+
+func tableText(t *docTable) string {
+	var parts []string
+	for _, row := range t.rows {
+		var cells []string
+		for _, c := range row {
+			cells = append(cells, firstNonEmpty(c.text, c.red))
+		}
+		parts = append(parts, strings.Join(cells, " | "))
+	}
+	return strings.Join(parts, "\n")
+}
+
+func richText(s string) map[string]any {
+	nodes := textNodes(s)
+	if len(nodes) == 0 {
+		nodes = []any{map[string]any{"type": "text", "text": " ", "lang": "en"}}
+	}
+	return map[string]any{"type": "doc", "content": []any{map[string]any{"type": "paragraph", "content": nodes}}}
+}
+
+func textNodes(s string) []any {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	var out []any
+	var cur strings.Builder
+	lang := ""
+	flush := func() {
+		if cur.Len() == 0 {
+			return
+		}
+		if lang == "" {
+			lang = "en"
+		}
+		out = append(out, map[string]any{"type": "text", "text": cur.String(), "lang": lang})
+		cur.Reset()
+	}
+	for _, r := range s {
+		next := scriptOf(r)
+		if next == "" {
+			if lang == "" {
+				lang = peekScript(s[len(cur.String()):])
+			}
+			cur.WriteRune(r)
+			continue
+		}
+		if lang != "" && next != lang {
+			flush()
+		}
+		lang = next
+		cur.WriteRune(r)
+	}
+	flush()
+	return out
+}
+
+func scriptOf(r rune) string {
+	switch {
+	case isHebrew(r):
+		return "target"
+	case unicode.IsLetter(r):
+		return "en"
+	default:
+		return ""
+	}
+}
+
+func peekScript(s string) string {
+	for _, r := range s {
+		if sc := scriptOf(r); sc != "" {
+			return sc
+		}
+	}
+	return "en"
+}
+
+func isHebrew(r rune) bool {
+	return (r >= 0x0590 && r <= 0x05FF) || (r >= 0xFB1D && r <= 0xFB4F)
+}
+
+func hasHebrew(s string) bool {
+	for _, r := range s {
+		if isHebrew(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func stripMarks(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= 0x0591 && r <= 0x05C7 {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func addFlag(flags []string, flag string) []string {
+	for _, f := range flags {
+		if f == flag {
+			return flags
+		}
+	}
+	return append(flags, flag)
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func mustRaw(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+type typoFix struct {
+	from, to string
+	codes    []string
+}
+
+func typoTable() []typoFix {
+	return []typoFix{
+		{from: "01 Pictures", to: "01b Pictures", codes: []string{"7.2"}},
+		{from: "Chapter 7.3", to: "Chapter 07.3", codes: []string{"7.3"}},
+		{from: "126–120", to: "126–130"},
+		{from: "126-120", to: "126-130"},
+		{from: "11c Verb Answers", to: "11a Verb Answers"},
+		{from: "156–260", to: "256–260"},
+		{from: "156-260", to: "256-260"},
+		{from: "§12.2", to: "§19.2", codes: []string{"19.2"}},
+		{from: "Chapter 21.3", to: "Chapter 22.3", codes: []string{"22.3"}},
+		{from: "Elipsis", to: "Ellipsis"},
+		{from: "repayed", to: "repaid"},
+		{from: "onself", to: "oneself"},
+		{from: "a a vowel letter", to: "a vowel letter"},
+		{from: `Puppet Story 08a"`, to: "Puppet Story 08a"},
+		{from: `Listen "08 Student Movie`, to: `Watch "08 Student Movie"`},
+	}
+}
+
+func applyTyposToLine(code string, ln line) (line, bool) {
+	changed := false
+	runs := append([]run(nil), ln.runs...)
+	for i, r := range runs {
+		if r.red {
+			continue
+		}
+		next, ok := applyTypos(code, r.text)
+		if ok {
+			runs[i].text = next
+			changed = true
+		}
+	}
+	ln.runs = runs
+	return ln, changed
+}
+
+func stripPointRuns(ln line) line {
+	runs := append([]run(nil), ln.runs...)
+	for i, r := range runs {
+		if r.red {
+			continue
+		}
+		runs[i].text = rePoints.ReplaceAllString(r.text, " ")
+	}
+	ln.runs = runs
+	return ln
+}
+
+func applyTypos(code, text string) (string, bool) {
+	changed := false
+	for _, fix := range typoTable() {
+		if len(fix.codes) > 0 && !contains(fix.codes, code) {
+			continue
+		}
+		if strings.Contains(text, fix.from) {
+			text = strings.ReplaceAll(text, fix.from, fix.to)
+			changed = true
+		}
+	}
+	return text, changed
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

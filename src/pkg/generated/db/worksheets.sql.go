@@ -1599,6 +1599,209 @@ func (q *Queries) ItemHasResponses(ctx context.Context, itemID int32) (bool, err
 	return has_responses, err
 }
 
+const listGradebookItems = `-- name: ListGradebookItems :many
+SELECT item_id, parent_id, position, type, points, grading, config, answer_key, deleted_at
+FROM worksheet_items
+WHERE worksheet_id = $1
+ORDER BY parent_id NULLS FIRST, position, item_id
+`
+
+type ListGradebookItemsRow struct {
+	ItemID    int32              `json:"item_id"`
+	ParentID  pgtype.Int4        `json:"parent_id"`
+	Position  int32              `json:"position"`
+	Type      string             `json:"type"`
+	Points    pgtype.Numeric     `json:"points"`
+	Grading   string             `json:"grading"`
+	Config    []byte             `json:"config"`
+	AnswerKey []byte             `json:"answer_key"`
+	DeletedAt pgtype.Timestamptz `json:"deleted_at"`
+}
+
+// Includes soft-deleted items. The gradebook keeps them once students have answered.
+func (q *Queries) ListGradebookItems(ctx context.Context, worksheetID int32) ([]ListGradebookItemsRow, error) {
+	rows, err := q.db.Query(ctx, listGradebookItems, worksheetID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGradebookItemsRow{}
+	for rows.Next() {
+		var i ListGradebookItemsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.ParentID,
+			&i.Position,
+			&i.Type,
+			&i.Points,
+			&i.Grading,
+			&i.Config,
+			&i.AnswerKey,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGradebookResponses = `-- name: ListGradebookResponses :many
+SELECT item_id, part_key, value, state, verdict_source, feedback, points_awarded, updated_at
+FROM worksheet_responses
+WHERE worksheet_id = $1 AND user_id = $2
+ORDER BY item_id, part_key
+`
+
+type ListGradebookResponsesParams struct {
+	WorksheetID int32  `json:"worksheet_id"`
+	UserID      string `json:"user_id"`
+}
+
+type ListGradebookResponsesRow struct {
+	ItemID        int32              `json:"item_id"`
+	PartKey       string             `json:"part_key"`
+	Value         []byte             `json:"value"`
+	State         string             `json:"state"`
+	VerdictSource pgtype.Text        `json:"verdict_source"`
+	Feedback      pgtype.Text        `json:"feedback"`
+	PointsAwarded pgtype.Numeric     `json:"points_awarded"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+}
+
+func (q *Queries) ListGradebookResponses(ctx context.Context, arg ListGradebookResponsesParams) ([]ListGradebookResponsesRow, error) {
+	rows, err := q.db.Query(ctx, listGradebookResponses, arg.WorksheetID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGradebookResponsesRow{}
+	for rows.Next() {
+		var i ListGradebookResponsesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.PartKey,
+			&i.Value,
+			&i.State,
+			&i.VerdictSource,
+			&i.Feedback,
+			&i.PointsAwarded,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGradebookStudents = `-- name: ListGradebookStudents :many
+
+SELECT u.user_id, u.email, u.name
+FROM users u
+WHERE u.user_id IN (
+    SELECT cu.user_id
+    FROM course_users cu
+    WHERE cu.status = 'active'
+      AND cu.course_id = ANY($1::int[])
+)
+AND (
+    $2::boolean = false
+    OR NOT EXISTS (
+        SELECT 1
+        FROM course_users cu
+        WHERE cu.user_id = u.user_id
+          AND cu.status = 'active'
+          AND cu.course_id = ANY($3::int[])
+    )
+)
+ORDER BY u.name, u.email, u.user_id
+`
+
+type ListGradebookStudentsParams struct {
+	CourseIds      []int32 `json:"course_ids"`
+	UnassignedOnly bool    `json:"unassigned_only"`
+	SectionIds     []int32 `json:"section_ids"`
+}
+
+type ListGradebookStudentsRow struct {
+	UserID string `json:"user_id"`
+	Email  string `json:"email"`
+	Name   string `json:"name"`
+}
+
+// Gradebook (W8) -----------------------------------------------------------
+// Active students for the gradebook roster. course_ids is the parent course,
+// one section, or both. unassigned_only drops anyone also enrolled in section_ids.
+func (q *Queries) ListGradebookStudents(ctx context.Context, arg ListGradebookStudentsParams) ([]ListGradebookStudentsRow, error) {
+	rows, err := q.db.Query(ctx, listGradebookStudents, arg.CourseIds, arg.UnassignedOnly, arg.SectionIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGradebookStudentsRow{}
+	for rows.Next() {
+		var i ListGradebookStudentsRow
+		if err := rows.Scan(&i.UserID, &i.Email, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listGradebookWorksheets = `-- name: ListGradebookWorksheets :many
+SELECT worksheet_id, code, week, part, title, expected_points
+FROM worksheets
+WHERE course_id = $1 AND status = 'published'
+ORDER BY week, part, worksheet_id
+`
+
+type ListGradebookWorksheetsRow struct {
+	WorksheetID    int32          `json:"worksheet_id"`
+	Code           string         `json:"code"`
+	Week           int32          `json:"week"`
+	Part           int32          `json:"part"`
+	Title          pgtype.Text    `json:"title"`
+	ExpectedPoints pgtype.Numeric `json:"expected_points"`
+}
+
+func (q *Queries) ListGradebookWorksheets(ctx context.Context, courseID int32) ([]ListGradebookWorksheetsRow, error) {
+	rows, err := q.db.Query(ctx, listGradebookWorksheets, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGradebookWorksheetsRow{}
+	for rows.Next() {
+		var i ListGradebookWorksheetsRow
+		if err := rows.Scan(
+			&i.WorksheetID,
+			&i.Code,
+			&i.Week,
+			&i.Part,
+			&i.Title,
+			&i.ExpectedPoints,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPendingTeacherResponsesByItem = `-- name: ListPendingTeacherResponsesByItem :many
 SELECT user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at FROM worksheet_responses
 WHERE state = 'pending_teacher' AND item_id = $1
@@ -1712,6 +1915,82 @@ func (q *Queries) ListPublishedWorksheetsByCourse(ctx context.Context, courseID 
 			&i.SourceRef,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReadingSpeeds = `-- name: ListReadingSpeeds :many
+SELECT r.user_id,
+       w.worksheet_id, w.code, w.week, w.part, w.title,
+       i.item_id, i.position, i.config,
+       r.value, r.state, r.updated_at,
+       s.submitted_at
+FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id
+JOIN worksheets w ON w.worksheet_id = r.worksheet_id
+LEFT JOIN worksheet_scores s
+    ON s.user_id = r.user_id AND s.worksheet_id = w.worksheet_id
+WHERE w.course_id = $1
+  AND w.status = 'published'
+  AND i.type = 'duration'
+  AND i.deleted_at IS NULL
+  AND r.part_key = ''
+  AND r.user_id = ANY($2::text[])
+ORDER BY w.week, w.part, i.position, r.user_id
+`
+
+type ListReadingSpeedsParams struct {
+	CourseID int32    `json:"course_id"`
+	UserIds  []string `json:"user_ids"`
+}
+
+type ListReadingSpeedsRow struct {
+	UserID      string             `json:"user_id"`
+	WorksheetID int32              `json:"worksheet_id"`
+	Code        string             `json:"code"`
+	Week        int32              `json:"week"`
+	Part        int32              `json:"part"`
+	Title       pgtype.Text        `json:"title"`
+	ItemID      int32              `json:"item_id"`
+	Position    int32              `json:"position"`
+	Config      []byte             `json:"config"`
+	Value       []byte             `json:"value"`
+	State       string             `json:"state"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	SubmittedAt pgtype.Timestamptz `json:"submitted_at"`
+}
+
+// Duration answers for the published worksheets, one row per student per item.
+func (q *Queries) ListReadingSpeeds(ctx context.Context, arg ListReadingSpeedsParams) ([]ListReadingSpeedsRow, error) {
+	rows, err := q.db.Query(ctx, listReadingSpeeds, arg.CourseID, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReadingSpeedsRow{}
+	for rows.Next() {
+		var i ListReadingSpeedsRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.WorksheetID,
+			&i.Code,
+			&i.Week,
+			&i.Part,
+			&i.Title,
+			&i.ItemID,
+			&i.Position,
+			&i.Config,
+			&i.Value,
+			&i.State,
+			&i.UpdatedAt,
+			&i.SubmittedAt,
 		); err != nil {
 			return nil, err
 		}

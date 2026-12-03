@@ -445,12 +445,22 @@ type Querier interface {
 	ListCourseSections(ctx context.Context, parentCourseID int32) ([]ListCourseSectionsRow, error)
 	ListCourses(ctx context.Context) ([]ListCoursesRow, error)
 	ListCoursesForStory(ctx context.Context, storyID int32) ([]ListCoursesForStoryRow, error)
+	// Includes soft-deleted items. The gradebook keeps them once students have answered.
+	ListGradebookItems(ctx context.Context, worksheetID int32) ([]ListGradebookItemsRow, error)
+	ListGradebookResponses(ctx context.Context, arg ListGradebookResponsesParams) ([]ListGradebookResponsesRow, error)
+	// Gradebook (W8) -----------------------------------------------------------
+	// Active students for the gradebook roster. course_ids is the parent course,
+	// one section, or both. unassigned_only drops anyone also enrolled in section_ids.
+	ListGradebookStudents(ctx context.Context, arg ListGradebookStudentsParams) ([]ListGradebookStudentsRow, error)
+	ListGradebookWorksheets(ctx context.Context, courseID int32) ([]ListGradebookWorksheetsRow, error)
 	ListGrammarPoints(ctx context.Context) ([]GrammarPoint, error)
 	ListLatestEntitlementsForCourseUsers(ctx context.Context, arg ListLatestEntitlementsForCourseUsersParams) ([]ListLatestEntitlementsForCourseUsersRow, error)
 	ListPendingTeacherResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error)
 	ListPendingTeacherResponsesByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetResponse, error)
 	ListProduceGradingPrompts(ctx context.Context) ([]ProduceGradingPrompt, error)
 	ListPublishedWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
+	// Duration answers for the published worksheets, one row per student per item.
+	ListReadingSpeeds(ctx context.Context, arg ListReadingSpeedsParams) ([]ListReadingSpeedsRow, error)
 	ListStoryCourseIDs(ctx context.Context, storyID int32) ([]int32, error)
 	ListSuperAdmins(ctx context.Context) ([]ListSuperAdminsRow, error)
 	ListUserIDsForCourses(ctx context.Context, courseIds []int32) ([]string, error)

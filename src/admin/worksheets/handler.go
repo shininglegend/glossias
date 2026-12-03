@@ -1,5 +1,5 @@
-// Package worksheets serves the professor library (W10) and paradigm charts (W11)
-// under /api/admin.
+// Package worksheets serves the professor library (W10), paradigm charts (W11),
+// and the gradebook (W8) under /api/admin.
 package worksheets
 
 import (
@@ -34,8 +34,13 @@ func NewHandler(logger *slog.Logger) *Handler {
 	return &Handler{log: logger, now: time.Now}
 }
 
-// RegisterRoutes mounts the library and paradigm charts on the /api/admin router.
+// RegisterRoutes mounts the library, paradigm charts, and gradebook on the /api/admin router.
 func (h *Handler) RegisterRoutes(r *mux.Router) {
+	r.HandleFunc("/worksheets/gradebook", h.matrix).Methods(http.MethodGet)
+	r.HandleFunc("/worksheets/gradebook.csv", h.export).Methods(http.MethodGet)
+	r.HandleFunc("/worksheets/gradebook/reading-speed", h.speeds).Methods(http.MethodGet)
+	r.HandleFunc("/worksheets/{id:[0-9]+}/students/{userId}", h.detail).Methods(http.MethodGet)
+
 	lib := r.PathPrefix("/worksheets/library").Subrouter()
 	lib.HandleFunc("", h.library).Methods(http.MethodGet)
 	lib.HandleFunc("/media/match", h.matchMedia).Methods(http.MethodPost)
@@ -531,20 +536,24 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) bo
 		h.fail(w, http.StatusConflict, "edit conflict")
 	case errors.Is(err, models.ErrDuplicate):
 		h.fail(w, http.StatusConflict, "a library entry with that name already exists")
+	case errors.Is(err, models.ErrInvalidSectionFilter):
+		h.fail(w, http.StatusBadRequest, "invalid section")
 	case errors.Is(err, ws.ErrInvalid):
 		h.fail(w, http.StatusBadRequest, err.Error())
 	default:
-		h.log.Error("worksheet library request failed", "error", err, "path", r.URL.Path)
+		h.log.Error("worksheet admin request failed", "error", err, "path", r.URL.Path)
 		h.fail(w, http.StatusInternalServerError, "internal server error")
 	}
 	return true
 }
 
 func (h *Handler) fail(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(types.APIResponse{Success: false, Error: msg})
 }
 
 func (h *Handler) ok(w http.ResponseWriter, data any) {
+	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(types.APIResponse{Success: true, Data: data})
 }

@@ -127,6 +127,70 @@
     "queries": 3,
     "status": 200
   },
+  "admin/gradebook-cell/course-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/gradebook-cell/course-admin/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/gradebook-csv/course-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/gradebook-csv/course-admin/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/gradebook-speed/course-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin/gradebook-speed/course-admin/warm": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin/gradebook/bad-section/cold": {
+    "queries": 4,
+    "status": 400
+  },
+  "admin/gradebook/bad-section/warm": {
+    "queries": 4,
+    "status": 400
+  },
+  "admin/gradebook/course-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/gradebook/course-admin/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/gradebook/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook/student-denied/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook/student-denied/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook/super-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin/gradebook/super-admin/warm": {
+    "queries": 6,
+    "status": 200
+  },
   "admin/metadata/course-admin/cold": {
     "queries": 14,
     "status": 200

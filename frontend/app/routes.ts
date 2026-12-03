@@ -26,6 +26,7 @@ export default [
     "routes/admin.stories.$id.students.$userId.tsx",
   ),
   route("admin/performance", "routes/admin.performance.tsx"),
+  route("admin/worksheets/gradebook", "routes/admin.worksheets.gradebook.tsx"),
   route("admin/stories/add", "routes/admin.stories.add.tsx"),
   route("admin/stories/:id", "routes/admin.stories.$id.tsx"),
   route("admin/stories/:id/metadata", "routes/admin.stories.$id.metadata.tsx"),

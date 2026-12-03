@@ -186,7 +186,7 @@ func TestGradebookRejectsStudentAndBadSection(t *testing.T) {
 
 	req := gradebookRequest("/api/admin/worksheets/gradebook?course_id=7", nil)
 	rr := assertQueryBudget(t, 2, h.matrix, req)
-	if rr.Code != http.StatusUnauthorized {
+	if rr.Code != http.StatusForbidden {
 		t.Fatalf("student status = %d, body: %s", rr.Code, rr.Body.String())
 	}
 

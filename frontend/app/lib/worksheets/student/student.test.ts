@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hasAnswer, isItemLocked, mergeGrade, stableShuffle } from "./answers";
+import { gridFromCharts, savedChartCells } from "./config";
 import { fieldDirection } from "./direction";
 import { feedbackLines, keyLines, verdictLabel } from "./feedback";
 import { hideVowels, passageLines, unitsFor } from "./passage";
@@ -244,3 +245,81 @@ function baseSheet(): StudentSheet {
     window: open,
   };
 }
+
+const ani = {
+  type: "doc",
+  content: [
+    {
+      type: "paragraph",
+      content: [{ type: "text", text: "אני", lang: "target" }],
+    },
+  ],
+};
+
+describe("chart grids", () => {
+  const charts = [
+    {
+      id: 4,
+      courseId: 1,
+      key: "07-paal-qatal",
+      definition: {
+        shape: "qatal",
+        columns: [
+          { id: "ani", label: ani },
+          { id: "atah", label: ani },
+        ],
+        rows: [
+          { id: "r1", lexeme: "מָצָא", state: "fill", given_col: "ani" },
+          { id: "r2", lexeme: "אָמַר", state: "fill", given_col: "ani" },
+        ],
+        cells: { "r1/ani": { state: "given", text: "מָצָאתִי" } },
+        hints: [
+          {
+            id: "h",
+            body: {
+              type: "doc",
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "qatal note" }],
+                },
+              ],
+            },
+          },
+        ],
+      },
+      cells: [{ rowKey: "r1", colKey: "atah", value: "מָצָאתָ" }],
+    },
+  ];
+
+  it("expands the cited rows and keeps the prompt", () => {
+    const grid = gridFromCharts(
+      {
+        prompt: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Fill the chart" }],
+            },
+          ],
+        },
+        chart_ref: { chart_key: "07-paal-qatal", rows: ["r1"] },
+      },
+      charts,
+    );
+    expect(grid.rows.map((row) => row.id)).toEqual(["r1"]);
+    expect(grid.columns.map((column) => column.id)).toEqual(["ani", "atah"]);
+    expect(grid.cells["r1/ani"]?.state).toBe("given");
+    expect(grid.cells["r1/atah"]?.state).toBe("blank");
+    expect(grid.cells["r2/ani"]).toBeUndefined();
+    expect(grid.notes).toHaveLength(1);
+    expect(grid.prompt).not.toBeNull();
+    expect(
+      savedChartCells(
+        { chart_ref: { chart_key: "07-paal-qatal", rows: ["r1"] } },
+        charts,
+      ),
+    ).toEqual({ "r1/atah": "מָצָאתָ" });
+  });
+});

@@ -1,14 +1,16 @@
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { cn } from "~/lib/cn";
-import { stableShuffle } from "~/lib/worksheets/student/answers";
+import { sameAnswer, stableShuffle } from "~/lib/worksheets/student/answers";
 import {
   choiceConfig,
-  gridConfig,
+  gridFromCharts,
   groupConfig,
   matchConfig,
+  savedChartCells,
   selectConfig,
   type GridCell,
+  type GridConfig,
 } from "~/lib/worksheets/student/config";
 import { plainText } from "~/lib/worksheets/student/richText";
 import type {
@@ -234,15 +236,49 @@ function cellMap(value: AnswerValue): Record<string, string> {
   return out;
 }
 
+function withChartValues(
+  stored: Record<string, string>,
+  saved: Record<string, string>,
+  config: GridConfig,
+): Record<string, string> {
+  const out = { ...stored };
+  for (const [id, text] of Object.entries(saved)) {
+    if (config.cells[id]?.state !== "blank" || id in out) continue;
+    out[id] = text;
+  }
+  return out;
+}
+
 export function GridItem({
   item,
   languageCode,
   value,
   onChange,
   locked,
+  charts,
 }: ItemBodyProps) {
-  const config = gridConfig(item.config);
-  const cells = cellMap(value);
+  const config = useMemo(
+    () => gridFromCharts(item.config, charts),
+    [item.config, charts],
+  );
+  const saved = useMemo(
+    () => savedChartCells(item.config, charts),
+    [item.config, charts],
+  );
+  const stored = cellMap(value);
+  const cells = withChartValues(stored, saved, config);
+  const storedKey = JSON.stringify(stored);
+  const savedKey = JSON.stringify(saved);
+
+  useEffect(() => {
+    if (locked) return;
+    const shown = withChartValues(cellMap(value), saved, config);
+    if (sameAnswer({ cells: cellMap(value) }, { cells: shown })) return;
+    onChange({ ...value, cells: shown });
+    // Seed chart cells the student already filled on another worksheet.
+    // storedKey/savedKey re-run this once the sheet arrives, then stop.
+  }, [locked, storedKey, savedKey, config, onChange, value, saved]);
+
   const write = (id: string, text: string) =>
     onChange({ cells: { ...cells, [id]: text } });
 
@@ -299,9 +335,21 @@ export function GridItem({
               </tbody>
             </table>
           </div>
-          {config.reference && (
-            <div className="min-w-0 lg:w-56">
-              <RichText value={config.reference} languageCode={languageCode} />
+          {(config.reference || config.notes.length > 0) && (
+            <div className="min-w-0 space-y-2 lg:w-56">
+              {config.reference && (
+                <RichText
+                  value={config.reference}
+                  languageCode={languageCode}
+                />
+              )}
+              {config.notes.map((note, index) => (
+                <RichText
+                  key={index}
+                  value={note}
+                  languageCode={languageCode}
+                />
+              ))}
             </div>
           )}
         </div>
@@ -335,7 +383,7 @@ function CellList({
   fallbackLanguage: string;
   locked?: boolean;
   onChange: (id: string, text: string) => void;
-  reference: ReturnType<typeof gridConfig>["reference"];
+  reference: GridConfig["reference"];
 }) {
   const ids = Object.keys(cells);
   if (ids.length === 0 && !reference) return null;

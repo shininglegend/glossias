@@ -1,3 +1,11 @@
+import {
+  cellState,
+  doc,
+  type ChartColumn,
+  type ChartDefinition,
+  type ChartRow,
+} from "~/lib/worksheets/charts";
+import type { SheetChart } from "~/types/worksheetStudent";
 import { asDoc, type RichDoc } from "./richText";
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -177,6 +185,8 @@ export interface GridConfig {
   cells: Record<string, GridCell>;
   reference: RichDoc | null;
   chartRows: string[];
+  /** Hint and panel text from a chart the item cites. Already filtered server-side. */
+  notes: RichDoc[];
 }
 
 export function gridConfig(value: unknown): GridConfig {
@@ -212,7 +222,188 @@ export function gridConfig(value: unknown): GridConfig {
     chartRows: Array.isArray(chart?.rows)
       ? chart.rows.filter((id): id is string => typeof id === "string")
       : [],
+    notes: [],
   };
+}
+
+interface ChartRef {
+  id?: number;
+  key?: string;
+  rows: string[];
+}
+
+function chartRefOf(value: unknown): ChartRef | null {
+  const ref = record(record(value)?.chart_ref);
+  if (!ref) return null;
+  const rows = Array.isArray(ref.rows)
+    ? ref.rows.filter((id): id is string => typeof id === "string" && id !== "")
+    : [];
+  if (rows.length === 0) return null;
+  const id = whole(ref.chart_id);
+  const key = text(ref.chart_key);
+  if (id == null && !key) return null;
+  return { id, key, rows };
+}
+
+function findChart(
+  charts: SheetChart[] | undefined,
+  ref: ChartRef,
+): SheetChart | undefined {
+  return charts?.find(
+    (chart) =>
+      (ref.id != null && chart.id === ref.id) ||
+      (ref.key != null && chart.key === ref.key),
+  );
+}
+
+function chartDefinition(value: unknown): ChartDefinition | null {
+  const body = record(value);
+  if (!body || !Array.isArray(body.columns) || !Array.isArray(body.rows)) {
+    return null;
+  }
+  const columns: ChartColumn[] = body.columns.flatMap((column) => {
+    const row = record(column);
+    const id = row && text(row.id);
+    if (!id) return [];
+    return [{ id, label: doc(id) }];
+  });
+  const rows = body.rows.flatMap((row) => {
+    const item = record(row);
+    const id = item && text(item.id);
+    if (!id || !item) return [];
+    const state =
+      item.state === "given" || item.state === "not_applicable"
+        ? item.state
+        : "fill";
+    const parsed: ChartRow = { id, state };
+    const given = text(item.given_col);
+    if (given) parsed.given_col = given;
+    const lexeme = text(item.lexeme);
+    if (lexeme) parsed.lexeme = lexeme;
+    const gloss = text(item.gloss);
+    if (gloss) parsed.gloss = gloss;
+    return [parsed];
+  });
+  if (columns.length === 0 || rows.length === 0) return null;
+  const cells: NonNullable<ChartDefinition["cells"]> = {};
+  const rawCells = record(body.cells);
+  if (rawCells) {
+    for (const [id, cell] of Object.entries(rawCells)) {
+      const row = record(cell);
+      if (!row) continue;
+      const state =
+        row.state === "given" ||
+        row.state === "blank" ||
+        row.state === "disabled"
+          ? row.state
+          : undefined;
+      cells[id] = { state, text: text(row.text) };
+    }
+  }
+  return { shape: text(body.shape) ?? "custom", columns, rows, cells };
+}
+
+function scriptLang(value: string): "en" | "target" {
+  return /[\u0590-\u05FF]/.test(value) ? "target" : "en";
+}
+
+function chartCells(
+  def: ChartDefinition,
+  rows: ChartRow[],
+): Record<string, GridCell> {
+  const cells: Record<string, GridCell> = {};
+  for (const row of rows) {
+    for (const col of def.columns) {
+      const id = `${row.id}/${col.id}`;
+      const state = cellState(def, row, col.id);
+      const given = def.cells?.[id]?.text;
+      cells[id] = {
+        state,
+        text:
+          state === "given" && given
+            ? asDoc(doc(given, scriptLang(given)))
+            : null,
+        input: "text",
+        options: [],
+        language: "target",
+      };
+    }
+  }
+  return cells;
+}
+
+function rowLabel(row: ChartRow): RichDoc | null {
+  const label = row.lexeme || row.gloss || row.id;
+  return asDoc(doc(label, scriptLang(label)));
+}
+
+function chartNotes(value: unknown): RichDoc[] {
+  const body = record(value);
+  if (!body) return [];
+  const notes: RichDoc[] = [];
+  for (const list of [body.panels, body.hints]) {
+    if (!Array.isArray(list)) continue;
+    for (const entry of list) {
+      const note = asDoc(record(entry)?.body);
+      if (note) notes.push(note);
+    }
+  }
+  return notes;
+}
+
+/**
+ * gridFromCharts fills a chart-backed grid from the worksheet's chart payload.
+ * W11 stores the paradigm once; the student item only cites rows. The flat
+ * columns, rows, and cell states are what the grid renderer already draws.
+ * A grid with no chart_ref is unchanged.
+ */
+export function gridFromCharts(
+  value: unknown,
+  charts: SheetChart[] | undefined,
+): GridConfig {
+  const base = gridConfig(value);
+  const ref = chartRefOf(value);
+  const chart = ref ? findChart(charts, ref) : undefined;
+  const def = chart ? chartDefinition(chart.definition) : null;
+  if (!ref || !chart || !def) return base;
+  const wanted = new Set(ref.rows);
+  const rows: ChartRow[] = def.rows.filter((row) => wanted.has(row.id));
+  if (rows.length === 0) return base;
+  const source = record(chart.definition);
+  const headers: GridHeader[] = def.columns.map((column: ChartColumn) => {
+    const raw = Array.isArray(source?.columns)
+      ? source.columns.find((entry) => record(entry)?.id === column.id)
+      : undefined;
+    return {
+      id: column.id,
+      label: asDoc(record(raw)?.label) ?? asDoc(doc(column.id)),
+    };
+  });
+  const cells = chartCells(def, rows);
+  return {
+    ...base,
+    columns: headers,
+    rows: rows.map((row) => ({ id: row.id, label: rowLabel(row) })),
+    cells,
+    chartRows: ref.rows,
+    notes: chartNotes(chart.definition),
+  };
+}
+
+/** Cells this student already filled on the chart, for blank cells only. */
+export function savedChartCells(
+  value: unknown,
+  charts: SheetChart[] | undefined,
+): Record<string, string> {
+  const ref = chartRefOf(value);
+  const chart = ref ? findChart(charts, ref) : undefined;
+  const out: Record<string, string> = {};
+  if (!chart?.cells) return out;
+  for (const cell of chart.cells) {
+    if (!cell.rowKey || !cell.colKey) continue;
+    out[`${cell.rowKey}/${cell.colKey}`] = cell.value ?? "";
+  }
+  return out;
 }
 
 function headers(value: unknown): GridHeader[] {

@@ -7,6 +7,8 @@ import {
   CreditAllOrNothing,
   type NumberRange,
   matchNumber,
+  matchOption,
+  matchPart,
   matchSet,
   matchText,
   matchesPattern,
@@ -90,6 +92,10 @@ export function grade(item: GradableItem, response: unknown): GradeResult {
       return gradeDuration(response, res);
     case "print":
       return gradePrint(response, res);
+    case "group":
+      throw new Error(
+        "grading: grade a group's children, then call gradeGroup",
+      );
   }
   if (item.grading === "none") return res;
   switch (item.type) {
@@ -246,7 +252,7 @@ function gradeCloze(
   let right = 0;
   const ids = sortedKeys(blanks);
   for (const id of ids) {
-    const m = matchText(
+    const m = matchPart(
       lang,
       given[id] ?? "",
       strs(obj(blanks[id]).accepted),
@@ -346,14 +352,17 @@ function gradeGrid(
         : answerLanguage(item, str(c.language));
     const value = given[id] ?? "";
     const part: PartResult = { key: id, correct: false };
-    // The pattern checks the normalized value, so "3 + 2" passes a "3+2" pattern.
-    if (
+    if (str(c.input) === "dropdown") {
+      // Option ids compare exactly; vowel options would otherwise normalize alike.
+      part.correct = matchOption(value, strs(obj(cells[id]).accepted));
+    } else if (
+      // The pattern checks the normalized value, so "3 + 2" passes a "3+2" pattern.
       value !== "" &&
       !matchesPattern(str(c.pattern), normalize(lang, value, null))
     ) {
       part.bad_format = true;
     } else {
-      const m = matchText(
+      const m = matchPart(
         lang,
         value,
         strs(obj(cells[id]).accepted),

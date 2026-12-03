@@ -82,6 +82,8 @@ func Grade(item Item, response json.RawMessage) (Result, error) {
 		return gradeDuration(item, response, res)
 	case "print":
 		return gradePrint(item, response, res)
+	case "group":
+		return res, fmt.Errorf("grading: grade a group's children, then call GradeGroup")
 	}
 	if item.Grading == ModeNone {
 		res.Verdict = VerdictUngraded
@@ -100,8 +102,6 @@ func Grade(item Item, response json.RawMessage) (Result, error) {
 		return gradeGrid(item, response, res)
 	case "select":
 		return gradeSelect(item, response, res)
-	case "group":
-		return res, fmt.Errorf("grading: grade a group's children, then call GradeGroup")
 	}
 	return res, fmt.Errorf("grading: unknown item type %q", item.Type)
 }
@@ -292,7 +292,7 @@ func gradeCloze(item Item, raw json.RawMessage, res Result) (Result, error) {
 	ids := sortedKeys(key.Blanks)
 	right := 0
 	for _, id := range ids {
-		m := MatchText(lang, resp.Blanks[id], key.Blanks[id].Accepted, item.GradedMarks)
+		m := MatchPart(lang, resp.Blanks[id], key.Blanks[id].Accepted, item.GradedMarks)
 		res.Parts = append(res.Parts, PartResult{Key: id, Correct: m.Correct, FinalFormSlip: m.FinalFormSlip, MarkSlips: m.MarkSlips})
 		if m.Correct {
 			right++
@@ -394,6 +394,7 @@ func gradeMatch(item Item, raw json.RawMessage, res Result) (Result, error) {
 type gridCellConfig struct {
 	Language string `json:"language"`
 	Pattern  string `json:"pattern"`
+	Input    string `json:"input"` // "text" (default) or "dropdown"
 }
 
 type gridConfig struct {
@@ -430,11 +431,17 @@ func gradeGrid(item Item, raw json.RawMessage, res Result) (Result, error) {
 		}
 		value := resp.Cells[id]
 		part := PartResult{Key: id}
-		// The pattern checks the normalized value, so "3 + 2" passes a "3+2" pattern.
-		if value != "" && !MatchesPattern(cell.Pattern, Normalize(lang, value, nil)) {
+		switch {
+		case cell.Input == "dropdown":
+			// Dropdown answers are option ids, compared exactly: on a sheet
+			// that grades no vowels, every vowel option would otherwise
+			// normalize to the same text.
+			part.Correct = MatchOption(value, key.Cells[id].Accepted)
+		case value != "" && !MatchesPattern(cell.Pattern, Normalize(lang, value, nil)):
+			// The pattern checks the normalized value, so "3 + 2" passes a "3+2" pattern.
 			part.BadFormat = true
-		} else {
-			m := MatchText(lang, value, key.Cells[id].Accepted, item.GradedMarks)
+		default:
+			m := MatchPart(lang, value, key.Cells[id].Accepted, item.GradedMarks)
 			part.Correct, part.FinalFormSlip, part.MarkSlips = m.Correct, m.FinalFormSlip, m.MarkSlips
 		}
 		res.Parts = append(res.Parts, part)

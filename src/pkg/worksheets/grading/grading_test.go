@@ -164,6 +164,10 @@ func TestGradeRejectsUnknownTypeAndGroup(t *testing.T) {
 	if _, err := Grade(Item{Type: "group", Grading: ModeAuto}, nil); err == nil {
 		t.Error("group: want error pointing at GradeGroup")
 	}
+	// The registry stores groups with grading "none"; that must not hide the error.
+	if _, err := Grade(Item{Type: "group", Grading: ModeNone}, nil); err == nil {
+		t.Error("group with grading none: want error pointing at GradeGroup")
+	}
 }
 
 func TestGradeReportsMalformedJSON(t *testing.T) {

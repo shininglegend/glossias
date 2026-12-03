@@ -939,6 +939,228 @@
       }
     },
     {
+      "name": "grid: dropdown vowel cells compare option ids",
+      "item": {
+        "type": "grid",
+        "points": 2,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "cells": {
+            "qamets": {
+              "input": "dropdown",
+              "options": []
+            },
+            "tsere": {
+              "input": "dropdown",
+              "options": []
+            }
+          }
+        },
+        "answer_key": {
+          "cells": {
+            "qamets": {
+              "accepted": [
+                "opt-qamets"
+              ]
+            },
+            "tsere": {
+              "accepted": [
+                "opt-tsere"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "cells": {
+          "qamets": "opt-tsere",
+          "tsere": " opt-tsere "
+        }
+      },
+      "want": {
+        "verdict": "partial",
+        "points": 1,
+        "parts": [
+          {
+            "key": "qamets",
+            "correct": false
+          },
+          {
+            "key": "tsere",
+            "correct": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "grid: dropdown text that normalizes alike still needs the right id",
+      "item": {
+        "type": "grid",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "cells": {
+            "v": {
+              "input": "dropdown"
+            }
+          }
+        },
+        "answer_key": {
+          "cells": {
+            "v": {
+              "accepted": [
+                "◌ָ"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "cells": {
+          "v": "◌ֵ"
+        }
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "grid: number cell compares by value",
+      "item": {
+        "type": "grid",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "cells": {
+            "n": {
+              "language": "number"
+            }
+          }
+        },
+        "answer_key": {
+          "cells": {
+            "n": {
+              "accepted": [
+                "3"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "cells": {
+          "n": "3.0"
+        }
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "cloze: number blank compares by value",
+      "item": {
+        "type": "cloze",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "blanks": {
+            "b1": {
+              "accepted": [
+                "40"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "blanks": {
+          "b1": " 40.00 "
+        }
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
+      "name": "cloze: number blank rejects other numbers",
+      "item": {
+        "type": "cloze",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number"
+        },
+        "answer_key": {
+          "blanks": {
+            "b1": {
+              "accepted": [
+                "40"
+              ]
+            }
+          }
+        }
+      },
+      "response": {
+        "blanks": {
+          "b1": "4"
+        }
+      },
+      "want": {
+        "verdict": "incorrect",
+        "points": 0
+      }
+    },
+    {
+      "name": "response: number set in any order",
+      "item": {
+        "type": "response",
+        "points": 1,
+        "grading": "auto",
+        "language": "he",
+        "graded_marks": [],
+        "config": {
+          "language": "number",
+          "answer_shape": "set"
+        },
+        "answer_key": {
+          "targets": [
+            [
+              "3"
+            ],
+            [
+              "5"
+            ]
+          ]
+        }
+      },
+      "response": {
+        "items": [
+          "5.0",
+          "3"
+        ]
+      },
+      "want": {
+        "verdict": "correct",
+        "points": 1
+      }
+    },
+    {
       "name": "select: find the participle (19.1)",
       "item": {
         "type": "select",

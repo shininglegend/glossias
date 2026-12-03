@@ -1,7 +1,13 @@
 // Answer matching with slip detection, sets, numbers and patterns. Mirrors
 // src/pkg/worksheets/grading/match.go.
 
-import { LanguageGreek, LanguageHebrew, gradedSet, packs } from "./langpack";
+import {
+  LanguageGreek,
+  LanguageHebrew,
+  LanguageNumber,
+  gradedSet,
+  packs,
+} from "./langpack";
 import { foldHebrewFinals, normalize, parseNumber } from "./normalize";
 
 export interface TextMatch {
@@ -52,6 +58,36 @@ export function matchText(
     return res;
   }
   return res;
+}
+
+/** One blank, cell or set slot: numbers compare by value, the rest via matchText. */
+export function matchPart(
+  lang: string,
+  answer: string,
+  accepted: string[],
+  graded: string[] | null,
+): TextMatch {
+  if (lang !== LanguageNumber) return matchText(lang, answer, accepted, graded);
+  const res: TextMatch = {
+    correct: false,
+    matched_index: -1,
+    final_form_slip: false,
+    mark_slips: [],
+  };
+  for (let i = 0; i < accepted.length; i++) {
+    const v = parseNumber(accepted[i]);
+    if (v === null) continue;
+    if (matchNumber(answer, { min: v, max: v }).correct) {
+      return { ...res, correct: true, matched_index: i };
+    }
+  }
+  return res;
+}
+
+/** Dropdown answers are option ids, compared exactly after trimming. */
+export function matchOption(answer: string, accepted: string[]): boolean {
+  const a = answer.trim();
+  return a !== "" && accepted.includes(a);
 }
 
 export interface NumberRange {
@@ -108,7 +144,7 @@ export function matchSet(
   graded: string[] | null,
 ): { matched: number; targetOf: number[] } {
   const ok = answers.map((a) =>
-    targets.map((t) => matchText(lang, a, t, graded).correct),
+    targets.map((t) => matchPart(lang, a, t, graded).correct),
   );
   const targetOf = answers.map(() => -1);
   const answerOf = targets.map(() => -1);

@@ -69,6 +69,34 @@ func MatchText(lang, answer string, accepted []string, graded []string) TextMatc
 	return res
 }
 
+// MatchPart compares one blank, cell or set slot. Numbers compare by value
+// against each accepted answer ("3.0" matches "3"); everything else goes
+// through MatchText.
+func MatchPart(lang, answer string, accepted []string, graded []string) TextMatch {
+	if lang != LanguageNumber {
+		return MatchText(lang, answer, accepted, graded)
+	}
+	res := TextMatch{MatchedIndex: -1, MarkSlips: []string{}}
+	for i, a := range accepted {
+		v, ok := ParseNumber(a)
+		if !ok {
+			continue
+		}
+		if c, _ := MatchNumber(answer, NumberRange{Min: v, Max: v}); c {
+			res.Correct, res.MatchedIndex = true, i
+			return res
+		}
+	}
+	return res
+}
+
+// MatchOption compares a dropdown answer with accepted option ids exactly.
+// Option ids are not text, so nothing is normalized beyond trimming.
+func MatchOption(answer string, accepted []string) bool {
+	answer = strings.TrimSpace(answer)
+	return answer != "" && slices.Contains(accepted, answer)
+}
+
 // NumberRange is an inclusive range of accepted numbers. Min == Max accepts
 // exactly one number.
 type NumberRange struct {
@@ -143,7 +171,7 @@ func MatchSet(lang string, answers []string, targets [][]string, graded []string
 	for i, a := range answers {
 		ok[i] = make([]bool, len(targets))
 		for j, t := range targets {
-			ok[i][j] = MatchText(lang, a, t, graded).Correct
+			ok[i][j] = MatchPart(lang, a, t, graded).Correct
 		}
 	}
 	targetOf := make([]int, len(answers))

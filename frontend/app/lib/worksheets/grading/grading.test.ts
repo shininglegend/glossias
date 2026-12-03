@@ -142,6 +142,9 @@ describe("port-only checks", () => {
     };
     expect(() => grade({ ...base, type: "crossword" }, null)).toThrow();
     expect(() => grade({ ...base, type: "group" }, null)).toThrow(/gradeGroup/);
+    expect(() =>
+      grade({ ...base, type: "group", grading: "none" }, null),
+    ).toThrow(/gradeGroup/);
   });
 
   it("resolves graded marks like the Go version", () => {

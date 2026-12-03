@@ -446,7 +446,7 @@ W3 is built: Go in `src/pkg/worksheets/grading`, TypeScript in `frontend/app/lib
 | `instruction` | none | none | none |
 | `group` | graded with `GradeGroup(scoring, k, points, childResults)` after its children | | |
 
-`credit` is `proportional` (the default) or `all_or_nothing`. `need` of 0 means all targets. A dropdown grid cell's options have ids; `accepted` and the response cell hold those ids (the grader's compare-by-id path is still to be built). A result carries a verdict (`correct`, `partial`, `incorrect`, `needs_ai`, `needs_teacher`, `complete`, `incomplete`, `unanswered`, `ungraded`), points, and per-part results with `final_form_slip`, `mark_slips` and `bad_format`, which the student UI turns into feedback. A cell's input `pattern` is checked against the normalized value and must use syntax that RE2 and JavaScript read the same way.
+`credit` is `proportional` (the default) or `all_or_nothing`. `need` of 0 means all targets. A dropdown grid cell's options have ids; `accepted` and the response cell hold those ids, and the grader compares them exactly. A blank, cell or set slot whose language is `number` compares by value against each accepted answer, so "3.0" matches "3". A result carries a verdict (`correct`, `partial`, `incorrect`, `needs_ai`, `needs_teacher`, `complete`, `incomplete`, `unanswered`, `ungraded`), points, and per-part results with `final_form_slip`, `mark_slips` and `bad_format`, which the student UI turns into feedback. A cell's input `pattern` is checked against the normalized value and must use syntax that RE2 and JavaScript read the same way.
 
 ### Points and feedback
 

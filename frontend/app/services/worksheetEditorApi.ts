@@ -1,0 +1,162 @@
+import { useCallback } from "react";
+import { useAuthenticatedFetch } from "~/lib/authFetch";
+import type {
+  EditorChecklist,
+  EditorItem,
+  EditorSheet,
+} from "~/lib/worksheets/editor";
+
+export interface EditorDoc {
+  worksheet: EditorSheet;
+  items: EditorItem[];
+  started: number;
+  checklist: EditorChecklist;
+}
+
+export interface EditorConflict {
+  version: number;
+  title?: string;
+  updatedAt?: string;
+}
+
+export class EditorRequestError extends Error {
+  status: number;
+  conflict?: EditorConflict;
+  checklist?: EditorChecklist;
+
+  constructor(
+    status: number,
+    message: string,
+    extra?: { conflict?: EditorConflict; checklist?: EditorChecklist },
+  ) {
+    super(message);
+    this.status = status;
+    this.conflict = extra?.conflict;
+    this.checklist = extra?.checklist;
+  }
+}
+
+export function useWorksheetEditorApi() {
+  const authenticatedFetch = useAuthenticatedFetch();
+
+  const send = useCallback(
+    async <T>(path: string, init?: RequestInit): Promise<T> => {
+      const res = await authenticatedFetch(`/api/admin${path}`, {
+        ...init,
+        headers: {
+          Accept: "application/json",
+          ...(init?.body ? { "Content-Type": "application/json" } : {}),
+          ...(init?.headers || {}),
+        },
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        success?: boolean;
+        error?: string;
+        data?: T & EditorConflict & EditorChecklist;
+      };
+      if (!res.ok || body.success === false) {
+        throw new EditorRequestError(res.status, body.error || res.statusText, {
+          conflict:
+            res.status === 409 ? (body.data as EditorConflict) : undefined,
+          checklist:
+            body.error === "publish blocked"
+              ? (body.data as EditorChecklist)
+              : undefined,
+        });
+      }
+      return body.data as T;
+    },
+    [authenticatedFetch],
+  );
+
+  return {
+    list: (courseId: number) =>
+      send<{ worksheets: EditorSheet[] }>(`/courses/${courseId}/worksheets`),
+    create: (
+      courseId: number,
+      code: string,
+      title: string,
+      languageCode: string,
+    ) =>
+      send<EditorSheet>(`/courses/${courseId}/worksheets`, {
+        method: "POST",
+        body: JSON.stringify({ code, title, languageCode, expectedPoints: 0 }),
+      }),
+    load: (id: number) => send<EditorDoc>(`/worksheets/${id}/editor`),
+    saveSheet: (sheet: EditorSheet) =>
+      send<EditorSheet>(`/worksheets/${sheet.id}`, {
+        method: "PUT",
+        body: JSON.stringify(sheet),
+      }),
+    insert: (
+      worksheetId: number,
+      version: number,
+      type: string,
+      parentId?: number | null,
+    ) =>
+      send<EditorItem>(`/worksheets/${worksheetId}/items`, {
+        method: "POST",
+        body: JSON.stringify({
+          version,
+          type,
+          parentId: parentId ?? undefined,
+        }),
+      }),
+    saveItem: (worksheetId: number, version: number, item: EditorItem) =>
+      send<EditorItem>(`/worksheets/${worksheetId}/items/${item.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          version,
+          type: item.type,
+          parentId: item.parentId,
+          points: item.points,
+          grading: item.grading,
+          config: item.config,
+          answerKey: item.answerKey,
+          gradedMarks: item.gradedMarks ?? [],
+          passageId: item.passageId,
+          reviewFlags: item.reviewFlags ?? [],
+          position: item.position,
+        }),
+      }),
+    removeItem: (worksheetId: number, itemId: number, version: number) =>
+      send<{ version: number }>(
+        `/worksheets/${worksheetId}/items/${itemId}?version=${version}`,
+        {
+          method: "DELETE",
+        },
+      ),
+    reorder: (
+      worksheetId: number,
+      version: number,
+      parentId: number | null,
+      itemIds: number[],
+    ) =>
+      send<{ version: number }>(`/worksheets/${worksheetId}/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ version, parentId, itemIds }),
+      }),
+    publish: (worksheetId: number, version: number) =>
+      send<EditorDoc>(`/worksheets/${worksheetId}/publish`, {
+        method: "POST",
+        body: JSON.stringify({ version }),
+      }),
+    revisions: (worksheetId: number) =>
+      send<{
+        revisions: {
+          id: number;
+          reason: string;
+          savedBy?: string;
+          savedAt: string;
+        }[];
+      }>(`/worksheets/${worksheetId}/revisions`),
+    restore: (worksheetId: number, revisionId: number, version: number) =>
+      send<EditorDoc>(
+        `/worksheets/${worksheetId}/revisions/${revisionId}/restore`,
+        {
+          method: "POST",
+          body: JSON.stringify({ version }),
+        },
+      ),
+  };
+}

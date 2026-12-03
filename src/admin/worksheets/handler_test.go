@@ -15,8 +15,19 @@ import (
 	"glossias/src/pkg/testutil"
 	ws "glossias/src/pkg/worksheets"
 
+	"github.com/gorilla/mux"
 	"github.com/jackc/pgx/v5/pgtype"
 )
+
+func TestEditorListBudget(t *testing.T) {
+	h, _ := newLibraryHandler(t)
+	req := asAdmin(httptest.NewRequest(http.MethodGet, "/api/admin/courses/3/worksheets", nil))
+	req = mux.SetURLVars(req, map[string]string{"id": "3"})
+	rr := assertQueryBudget(t, 2, h.listEditorSheets, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body: %s", rr.Code, rr.Body.String())
+	}
+}
 
 func TestLibraryListBudget(t *testing.T) {
 	h, mock := newLibraryHandler(t)

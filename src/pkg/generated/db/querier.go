@@ -60,6 +60,7 @@ type Querier interface {
 	CountStoryTargetVocabulary(ctx context.Context, storyID int32) (int64, error)
 	CountStoryVocabItems(ctx context.Context, storyID pgtype.Int4) (int64, error)
 	CountWorksheetGradingPrompts(ctx context.Context) (int64, error)
+	CountWorksheetScores(ctx context.Context, worksheetID int32) (int32, error)
 	CourseHasSections(ctx context.Context, parentCourseID int32) (bool, error)
 	CourseIsSection(ctx context.Context, sectionCourseID int32) (bool, error)
 	// Anonymous time tracking queries
@@ -472,6 +473,7 @@ type Querier interface {
 	ListWorksheetItemAnswerKeys(ctx context.Context, arg ListWorksheetItemAnswerKeysParams) ([]ListWorksheetItemAnswerKeysRow, error)
 	ListWorksheetItems(ctx context.Context, worksheetID int32) ([]WorksheetItem, error)
 	ListWorksheetItemsForStudent(ctx context.Context, worksheetID int32) ([]ListWorksheetItemsForStudentRow, error)
+	ListWorksheetItemsIncludingDeleted(ctx context.Context, worksheetID int32) ([]WorksheetItem, error)
 	ListWorksheetLegendByCourse(ctx context.Context, courseID int32) ([]WorksheetLegend, error)
 	ListWorksheetMediaByCourse(ctx context.Context, courseID int32) ([]WorksheetMedium, error)
 	ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error)
@@ -531,6 +533,7 @@ type Querier interface {
 	SetActiveProduceGradingPrompt(ctx context.Context, arg SetActiveProduceGradingPromptParams) error
 	SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetActiveWorksheetGradingPromptParams) error
 	SetUserStripeCustomerID(ctx context.Context, arg SetUserStripeCustomerIDParams) error
+	SetWorksheetItemPositions(ctx context.Context, arg SetWorksheetItemPositionsParams) (int64, error)
 	SetWorksheetStory(ctx context.Context, arg SetWorksheetStoryParams) (SetWorksheetStoryRow, error)
 	SettleStoryAttemptsAfter(ctx context.Context, arg SettleStoryAttemptsAfterParams) error
 	// Applies an AI outcome only while the answer is still waiting on the AI
@@ -546,6 +549,7 @@ type Querier interface {
 	// TouchStoryRevision bumps last_revision; zero rows means no such story.
 	TouchStoryRevision(ctx context.Context, storyID int32) (int64, error)
 	TranslationRequestCompleted(ctx context.Context, arg TranslationRequestCompletedParams) (bool, error)
+	UndeleteWorksheetItem(ctx context.Context, arg UndeleteWorksheetItemParams) error
 	UnlinkStoryFromCourse(ctx context.Context, arg UnlinkStoryFromCourseParams) error
 	UpdateAnonymousTimeEntry(ctx context.Context, arg UpdateAnonymousTimeEntryParams) (AnonymousTimeTracking, error)
 	UpdateAudioFile(ctx context.Context, arg UpdateAudioFileParams) (LineAudioFile, error)

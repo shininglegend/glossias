@@ -870,3 +870,25 @@ SELECT c.item_id, u.client_id
 FROM children AS c
 JOIN input AS u ON u.position = c.position AND u.parent_client_id <> ''
 JOIN parent_map AS pm ON pm.item_id = c.parent_id AND pm.client_id = u.parent_client_id;
+
+-- name: CountWorksheetScores :one
+SELECT COUNT(*)::int AS n FROM worksheet_scores WHERE worksheet_id = $1;
+
+-- name: ListWorksheetItemsIncludingDeleted :many
+SELECT * FROM worksheet_items WHERE worksheet_id = $1 ORDER BY item_id;
+
+-- name: SetWorksheetItemPositions :execrows
+UPDATE worksheet_items AS i
+SET position = p.position
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@positions::int[]) AS position
+) AS p
+WHERE i.worksheet_id = @worksheet_id
+  AND i.item_id = p.item_id
+  AND i.deleted_at IS NULL;
+
+-- name: UndeleteWorksheetItem :exec
+UPDATE worksheet_items
+SET deleted_at = NULL
+WHERE item_id = $1 AND worksheet_id = $2;

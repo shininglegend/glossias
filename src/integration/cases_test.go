@@ -52,6 +52,11 @@ type fixtures struct {
 	vocabAnswer              string
 	grammarPoint, grammarLn  int
 	grammarPos, produceSegID int
+
+	sheet, draftSheet seed.WorksheetRef // published and draft worksheet in the first paid course
+	trialSheet        seed.WorksheetRef // published worksheet in the first trial course
+	sheetAdmin        string            // course admin of sheet's course
+	sheetSel          int               // select item on sheet
 }
 
 func newFixtures(t *testing.T, ds *seed.Dataset) *fixtures {
@@ -123,6 +128,28 @@ func newFixtures(t *testing.T, ds *seed.Dataset) *fixtures {
 			break
 		}
 	}
+	for _, ref := range ds.Worksheets {
+		switch {
+		case ref.CourseID == ds.PaidCourses[0] && ref.Status == "published":
+			f.sheet = ref
+		case ref.CourseID == ds.PaidCourses[0]:
+			f.draftSheet = ref
+		case len(ds.TrialCourses) > 0 && ref.CourseID == ds.TrialCourses[0] && ref.Status == "published":
+			f.trialSheet = ref
+		}
+	}
+	if f.sheet.ID == 0 || f.draftSheet.ID == 0 || f.trialSheet.ID == 0 {
+		t.Fatal("seed lacks the worksheets the cases need")
+	}
+	f.sheetAdmin = ds.CourseAdmins[f.sheet.CourseID]
+	for _, r := range ds.Table("worksheet_items").Rows {
+		if int(r[1].(int32)) == f.sheet.ID && r[4].(string) == "select" {
+			f.sheetSel = int(r[0].(int32))
+		}
+	}
+	if f.sheetSel == 0 {
+		t.Fatal("seeded worksheet has no select item")
+	}
 	return f
 }
 
@@ -177,6 +204,34 @@ func (f *fixtures) cases() []Case {
 		Case{Name: "page/vocab/unenrolled", Method: "GET", Path: c1 + "/vocab", As: f.unenrolled, Want: http.StatusNotFound},
 		Case{Name: "page/vocab/trial/paywall-on", Method: "GET", Path: fmt.Sprintf("/api/stories/%d/vocab", f.trialSt.ID), As: f.trial, Paywall: true, Want: 200},
 		Case{Name: "page/identify/course-admin", Method: "GET", Path: s + "/identify", As: f.admin},
+	)
+
+	// Worksheets (W4).
+	wsp := fmt.Sprintf("/api/worksheets/%d", f.sheet.ID)
+	wsList := fmt.Sprintf("/api/worksheets?course_id=%d", f.sheet.CourseID)
+	wsAnswers := []map[string]any{
+		{"itemId": f.sheet.ResponseItemID, "value": map[string]any{"text": "bah"}},
+		{"itemId": f.sheetSel, "value": map[string]any{"selections": []any{map[string]any{"label": "form", "unit": 0}}}},
+	}
+	add(
+		Case{Name: "worksheets/list/paid/paywall-off", Method: "GET", Path: wsList, As: f.paid, Want: 200},
+		Case{Name: "worksheets/list/paid/paywall-on", Method: "GET", Path: wsList, As: f.paid, Paywall: true, Want: 200},
+		Case{Name: "worksheets/list/unpaid/paywall-on", Method: "GET", Path: wsList, As: f.unpaid, Paywall: true, Want: http.StatusPaymentRequired},
+		Case{Name: "worksheets/list/unenrolled", Method: "GET", Path: wsList, As: f.unenrolled, Want: http.StatusNotFound},
+		Case{Name: "worksheets/list/trial/paywall-on", Method: "GET", Path: fmt.Sprintf("/api/worksheets?course_id=%d", f.trialSheet.CourseID), As: f.trial, Paywall: true, Want: 200},
+		Case{Name: "worksheets/open/paid/paywall-off", Method: "GET", Path: wsp, As: f.paid, Want: 200},
+		Case{Name: "worksheets/open/paid/paywall-on", Method: "GET", Path: wsp, As: f.paid, Paywall: true, Want: 200},
+		Case{Name: "worksheets/open/unpaid/paywall-on", Method: "GET", Path: wsp, As: f.unpaid, Paywall: true, Want: http.StatusPaymentRequired},
+		Case{Name: "worksheets/open/unenrolled", Method: "GET", Path: wsp, As: f.unenrolled, Want: http.StatusNotFound},
+		Case{Name: "worksheets/open/draft/paid", Method: "GET", Path: fmt.Sprintf("/api/worksheets/%d", f.draftSheet.ID), As: f.paid, Want: http.StatusNotFound},
+		Case{Name: "worksheets/open/course-admin/paywall-on", Method: "GET", Path: wsp, As: f.sheetAdmin, Paywall: true, Want: 200},
+		Case{Name: "worksheets/save/paid", Method: "PUT", Path: wsp + "/responses", As: f.paid, Mutates: true, Want: 200,
+			Body: map[string]any{"answers": wsAnswers}},
+		Case{Name: "worksheets/save/unenrolled", Method: "PUT", Path: wsp + "/responses", As: f.unenrolled, Mutates: true, Want: http.StatusNotFound,
+			Body: map[string]any{"answers": wsAnswers}},
+		Case{Name: "worksheets/check/paid", Method: "POST", Path: wsp + "/check", As: f.paid, Mutates: true, Want: 200,
+			Body: map[string]any{"itemIds": []int{f.sheet.ResponseItemID, f.sheetSel}, "answers": wsAnswers}},
+		Case{Name: "worksheets/submit/paid", Method: "POST", Path: wsp + "/submit", As: f.paid, Mutates: true, Want: 200},
 	)
 
 	// Student writes.

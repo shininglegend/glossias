@@ -563,6 +563,110 @@
     "queries": 5,
     "status": 200
   },
+  "worksheets/check/paid/cold": {
+    "queries": 14,
+    "status": 200
+  },
+  "worksheets/list/paid/paywall-off/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "worksheets/list/paid/paywall-off/warm": {
+    "queries": 4,
+    "status": 200
+  },
+  "worksheets/list/paid/paywall-on/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "worksheets/list/paid/paywall-on/warm": {
+    "queries": 5,
+    "status": 200
+  },
+  "worksheets/list/trial/paywall-on/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "worksheets/list/trial/paywall-on/warm": {
+    "queries": 5,
+    "status": 200
+  },
+  "worksheets/list/unenrolled/cold": {
+    "queries": 2,
+    "status": 404
+  },
+  "worksheets/list/unenrolled/warm": {
+    "queries": 2,
+    "status": 404
+  },
+  "worksheets/list/unpaid/paywall-on/cold": {
+    "queries": 3,
+    "status": 402
+  },
+  "worksheets/list/unpaid/paywall-on/warm": {
+    "queries": 3,
+    "status": 402
+  },
+  "worksheets/open/course-admin/paywall-on/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "worksheets/open/course-admin/paywall-on/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "worksheets/open/draft/paid/cold": {
+    "queries": 2,
+    "status": 404
+  },
+  "worksheets/open/draft/paid/warm": {
+    "queries": 2,
+    "status": 404
+  },
+  "worksheets/open/paid/paywall-off/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "worksheets/open/paid/paywall-off/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "worksheets/open/paid/paywall-on/cold": {
+    "queries": 8,
+    "status": 200
+  },
+  "worksheets/open/paid/paywall-on/warm": {
+    "queries": 8,
+    "status": 200
+  },
+  "worksheets/open/unenrolled/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "worksheets/open/unenrolled/warm": {
+    "queries": 3,
+    "status": 404
+  },
+  "worksheets/open/unpaid/paywall-on/cold": {
+    "queries": 4,
+    "status": 402
+  },
+  "worksheets/open/unpaid/paywall-on/warm": {
+    "queries": 4,
+    "status": 402
+  },
+  "worksheets/save/paid/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "worksheets/save/unenrolled/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "worksheets/submit/paid/cold": {
+    "queries": 13,
+    "status": 200
+  },
   "write/check-grammar/paid/cold": {
     "queries": 12,
     "status": 200

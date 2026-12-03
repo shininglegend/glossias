@@ -180,6 +180,12 @@ func CheckResponses(ctx context.Context, userID string, worksheetID, maxChecks i
 	if err := publishedSheet(ctx, worksheetID); err != nil {
 		return nil, err
 	}
+	return checkResponses(ctx, userID, worksheetID, maxChecks, parts)
+}
+
+// checkResponses is CheckResponses for callers that already know the
+// worksheet is published, such as the student session, saving a query.
+func checkResponses(ctx context.Context, userID string, worksheetID, maxChecks int, parts []ResponseCheck) ([]Response, error) {
 	n := len(parts)
 	itemIDs := make([]int32, n)
 	partKeys := make([]string, n)
@@ -490,6 +496,15 @@ func SaveScore(ctx context.Context, in Score) (Score, error) {
 // Check, submit, and grade compute their new totals inside fn so two of them
 // cannot each write a sum that missed the other's update.
 func UpdateScore(ctx context.Context, userID string, worksheetID int, fn func(Score) (Score, error)) (Score, error) {
+	return UpdateScoreTx(ctx, userID, worksheetID, func(_ context.Context, current Score) (Score, error) {
+		return fn(current)
+	})
+}
+
+// UpdateScoreTx is UpdateScore for callers that read inside the lock: fn
+// receives the transaction's context and must use it for every query, or
+// the read runs outside the transaction (AGENTS.md, withTransaction).
+func UpdateScoreTx(ctx context.Context, userID string, worksheetID int, fn func(txCtx context.Context, current Score) (Score, error)) (Score, error) {
 	if err := ready(); err != nil {
 		return Score{}, err
 	}
@@ -515,7 +530,7 @@ func UpdateScore(ctx context.Context, userID string, worksheetID int, fn func(Sc
 		if err != nil {
 			return err
 		}
-		next, err := fn(current)
+		next, err := fn(txCtx, current)
 		if err != nil {
 			return err
 		}

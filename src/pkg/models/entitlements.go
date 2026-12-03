@@ -80,6 +80,33 @@ func paywallOffReason() string {
 	}
 }
 
+// CheckCourseContentLock applies the story paywall rule to other course
+// content, such as worksheets. courseIDs is the content's course and its
+// sections; the caller has already decided the user may see the content at
+// all (enrolled, admin, or a trial course). Any trial or entitled course
+// opens it; otherwise an enrolled user gets *PaymentRequiredError listing the
+// courses they can pay for. It is nil while the paywall is off.
+func CheckCourseContentLock(ctx context.Context, userID string, courseIDs []int) error {
+	if reason := paywallOffReason(); reason != "" {
+		paywallDebug(ctx, "open, paywall inactive", "courses", courseIDs, "user", userID, "reason", reason)
+		return nil
+	}
+	if userID == "" || len(courseIDs) == 0 {
+		return nil
+	}
+	access, err := loadCourseAccess(ctx, userID, courseIDs)
+	if err != nil {
+		return err
+	}
+	locked, payable := lockState(courseIDs, access)
+	if !locked {
+		paywallDebug(ctx, "open, trial or entitled", "courses", courseIDs, "user", userID)
+		return nil
+	}
+	paywallDebug(ctx, "402, payment required", "courses", courseIDs, "user", userID, "payable", payable)
+	return &PaymentRequiredError{PayableCourseIDs: payable}
+}
+
 // CheckStoryContentAccess is nil when the user may open story content.
 // ErrNotFound hides the story; *PaymentRequiredError is a 402.
 func CheckStoryContentAccess(ctx context.Context, userID string, storyID int32) error {

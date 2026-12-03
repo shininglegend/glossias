@@ -9,61 +9,94 @@ import (
 
 // LoadForStudent reads a published worksheet, its live items, the passages
 // those items use, and one student's answers. Drafts are ErrNotFound. Answer
-// keys are attached only for items this student has checked, or for every
-// item once the worksheet score is submitted or graded. It does not apply
-// the paywall or the open/due window.
+// keys are attached only where releasedKey allows: items this student has
+// finished checking, or every item once the worksheet is submitted. It does
+// not apply course access, the paywall or the open/due window; the student
+// API (OpenForStudent) does.
 func LoadForStudent(ctx context.Context, worksheetID int, userID string) (SheetView, error) {
 	sheet, err := GetWorksheet(ctx, worksheetID)
 	if err != nil {
 		return SheetView{}, err
 	}
+	view, _, err := loadSheetView(ctx, sheet, userID)
+	return view, err
+}
+
+// loadSheetView is LoadForStudent for a worksheet row already in hand. It
+// also returns the student's score row, nil when they have not started.
+func loadSheetView(ctx context.Context, sheet Worksheet, userID string) (SheetView, *Score, error) {
 	if sheet.Status != StatusPublished {
-		return SheetView{}, ErrNotFound
+		return SheetView{}, nil, ErrNotFound
 	}
-	rows, err := queries.ListWorksheetItemsForStudent(ctx, int32(worksheetID))
+	rows, err := queries.ListWorksheetItemsForStudent(ctx, int32(sheet.ID))
 	if err != nil {
-		return SheetView{}, err
+		return SheetView{}, nil, err
 	}
 	items := make([]StudentItem, len(rows))
 	for i, row := range rows {
 		item, err := toStudentItem(row)
 		if err != nil {
-			return SheetView{}, err
+			return SheetView{}, nil, err
 		}
 		items[i] = item
 	}
-	passages, err := ListPassagesForWorksheet(ctx, worksheetID)
+	passages, err := ListPassagesForWorksheet(ctx, sheet.ID)
 	if err != nil {
-		return SheetView{}, err
+		return SheetView{}, nil, err
 	}
-	responses, err := ListResponses(ctx, worksheetID, userID)
+	responses, err := ListResponses(ctx, sheet.ID, userID)
 	if err != nil {
-		return SheetView{}, err
+		return SheetView{}, nil, err
 	}
-	if err := attachReleasedKeys(ctx, worksheetID, userID, items, responses); err != nil {
-		return SheetView{}, err
+	var score *Score
+	got, err := GetScore(ctx, userID, sheet.ID)
+	switch {
+	case err == nil:
+		score = &got
+	case !errors.Is(err, ErrNotFound):
+		return SheetView{}, nil, err
+	}
+	settings := ParseSettings(sheet.Settings)
+	if err := attachReleasedKeys(ctx, sheet.ID, items, responses, score, settings.ChecksPerItem); err != nil {
+		return SheetView{}, nil, err
 	}
 	return SheetView{
 		Worksheet: sheet,
 		Items:     items,
 		Passages:  passages,
 		Responses: responses,
-	}, nil
+	}, score, nil
 }
 
-func attachReleasedKeys(ctx context.Context, worksheetID int, userID string, items []StudentItem, responses []Response) error {
-	released := map[int]struct{}{}
-	score, err := GetScore(ctx, userID, worksheetID)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return err
+// submitted reports whether a score row marks the worksheet as handed in.
+func submitted(score *Score) bool {
+	return score != nil && (score.Status == ScoreSubmitted || score.Status == ScoreGraded)
+}
+
+// releasedKey reports whether a student may see an item's key: after the
+// worksheet is submitted, or once a check settled the answer. A wrong or
+// partly right answer with checks left keeps its key hidden, so the student
+// cannot read the key and then retry.
+func releasedKey(r Response, maxChecks int) bool {
+	switch r.State {
+	case StateCorrect, StatePendingAI, StatePendingTeacher:
+		return true
+	case StateIncorrect, StatePartial:
+		return r.ChecksUsed >= maxChecks
+	default:
+		return false
 	}
-	if err == nil && (score.Status == "submitted" || score.Status == "graded") {
+}
+
+func attachReleasedKeys(ctx context.Context, worksheetID int, items []StudentItem, responses []Response, score *Score, maxChecks int) error {
+	released := map[int]struct{}{}
+	if submitted(score) {
 		for _, item := range items {
 			released[item.ID] = struct{}{}
 		}
 	}
 	for _, response := range responses {
-		if response.State != "saved" {
+		if releasedKey(response, maxChecks) {
 			released[response.ItemID] = struct{}{}
 		}
 	}

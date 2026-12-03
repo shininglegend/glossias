@@ -26,6 +26,10 @@ type Querier interface {
 	ArchiveStoryAttempt(ctx context.Context, arg ArchiveStoryAttemptParams) (int32, error)
 	// Sections are child courses that share the parent's stories.
 	AttachCourseSection(ctx context.Context, arg AttachCourseSectionParams) error
+	// Writes answers while they are still open: never checked, or checked wrong
+	// or partly right with checks left. Reopening clears the verdict and points
+	// but keeps checks_used, so the next check spends one more.
+	AutosaveWorksheetResponses(ctx context.Context, arg AutosaveWorksheetResponsesParams) ([]WorksheetResponse, error)
 	BulkCreateAudioFiles(ctx context.Context, arg []BulkCreateAudioFilesParams) (int64, error)
 	BulkCreateGrammarItems(ctx context.Context, arg []BulkCreateGrammarItemsParams) (int64, error)
 	BulkCreateLineTranslations(ctx context.Context, arg []BulkCreateLineTranslationsParams) (int64, error)
@@ -375,6 +379,11 @@ type Querier interface {
 	GetWorksheetChart(ctx context.Context, chartID int32) (WorksheetChart, error)
 	GetWorksheetChartByKey(ctx context.Context, arg GetWorksheetChartByKeyParams) (WorksheetChart, error)
 	GetWorksheetChartForStudent(ctx context.Context, chartID int32) (GetWorksheetChartForStudentRow, error)
+	// Student API (W4) ---------------------------------------------------------
+	// Everything the student API needs to decide access to a course's worksheets
+	// in one round trip: admin rights, the trial flag, which of the course and its
+	// sections the user is enrolled in, and every section id (for the paywall).
+	GetWorksheetCourseAccess(ctx context.Context, arg GetWorksheetCourseAccessParams) (GetWorksheetCourseAccessRow, error)
 	GetWorksheetGradingPrompt(ctx context.Context, id int32) (WorksheetGradingPrompt, error)
 	GetWorksheetGradingPromptByText(ctx context.Context, promptText string) (WorksheetGradingPrompt, error)
 	GetWorksheetItem(ctx context.Context, itemID int32) (WorksheetItem, error)
@@ -410,6 +419,7 @@ type Querier interface {
 	// rows that reference users still have a parent. Never touches an existing
 	// row: a Clerk outage must not blank a stored email or name.
 	InsertUserIfMissing(ctx context.Context, userID string) error
+	InsertWorksheetEvents(ctx context.Context, arg InsertWorksheetEventsParams) error
 	InsertWorksheetGradingLog(ctx context.Context, arg InsertWorksheetGradingLogParams) (WorksheetGradingLog, error)
 	InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWorksheetGradingPromptParams) (WorksheetGradingPrompt, error)
 	IsUserAdminOfLinkedStory(ctx context.Context, arg IsUserAdminOfLinkedStoryParams) (bool, error)
@@ -453,11 +463,15 @@ type Querier interface {
 	ListWorksheetMediaByCourse(ctx context.Context, courseID int32) ([]WorksheetMedium, error)
 	ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error)
 	ListWorksheetPassagesForWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetPassage, error)
+	// Read inside the score lock so totals include every committed grade.
+	ListWorksheetResponsesForScore(ctx context.Context, arg ListWorksheetResponsesForScoreParams) ([]WorksheetResponse, error)
 	ListWorksheetResponsesForUser(ctx context.Context, arg ListWorksheetResponsesForUserParams) ([]WorksheetResponse, error)
 	ListWorksheetRevisions(ctx context.Context, arg ListWorksheetRevisionsParams) ([]WorksheetRevision, error)
 	ListWorksheetScoresByCourse(ctx context.Context, courseID int32) ([]ListWorksheetScoresByCourseRow, error)
 	ListWorksheetScoresByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetScore, error)
+	ListWorksheetScoresForUserInCourse(ctx context.Context, arg ListWorksheetScoresForUserInCourseParams) ([]WorksheetScore, error)
 	ListWorksheetSectionDates(ctx context.Context, worksheetID int32) ([]WorksheetSectionDate, error)
+	ListWorksheetSectionDatesForSections(ctx context.Context, arg ListWorksheetSectionDatesForSectionsParams) ([]WorksheetSectionDate, error)
 	ListWorksheetTemplatesByCourse(ctx context.Context, courseID int32) ([]WorksheetTemplate, error)
 	ListWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
 	LockWorksheet(ctx context.Context, worksheetID int32) (int32, error)

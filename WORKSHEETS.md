@@ -57,7 +57,7 @@ These tasks can run in parallel where dependencies allow, in the same style as `
 - [x] **W1 — Schema, SQLC and models.** All tables in "Data model", queries, `sqlc generate`, model functions in the worksheet package, and seed data for the integration harness (`src/pkg/testdb/seed`). *Depends on: nothing.* *Complexity: 6/10 · ~16 files.*
 - [x] **W2 — Item type registry.** JSON Schemas for the eleven types' `config` and `answer_key`, plus the rich-text document format. They live in one shared directory and are validated in Go and TypeScript, with generated TS types. Fixtures for every type come from real workbook items. *Depends on: nothing.* *Complexity: 6/10 · ~28 files, mostly small schemas.*
 - [x] **W3 — Normalizers and auto-graders.** Pure functions with no I/O: Hebrew and Greek normalization, graded-mark categories, final-form detection, set matching, numeric ranges, pattern validation, and per-type auto-graders. A Go version and a TS port are tested against one shared fixture file. *Depends on: nothing.* *Complexity: 6/10 · ~8 files. Small, but every grade flows through it.*
-- [ ] **W4 — Student API.** List a course's worksheets, fetch one with keys withheld, autosave a response, check an item, submit a worksheet, and read results. Covers course and section access, the shared paywall check, query budgets, and integration-baseline entries. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~12 files.*
+- [x] **W4 — Student API.** List a course's worksheets, fetch one with keys withheld, autosave a response, check an item, submit a worksheet, and read results. Covers course and section access, the shared paywall check, query budgets, and integration-baseline entries. *Depends on: W1, W2, W3.* *Complexity: 7/10 · ~12 files.*
 - [ ] **W5 — Student UI.** A renderer for each type, a rich-text renderer with bidi isolation, inputs that follow the language's direction, embedded audio and video players, a sticky shared stimulus, the passage view that `select` items act on, autosave, both feedback modes, a story link panel, and a phone layout. *Depends on: W2, W4.* *Complexity: 8/10 · ~24 files.*
 - [ ] **W6 — AI grading tier.** Generalize `src/pkg/models/ai_grading.go` to worksheet items. Adds versioned prompts, a grading log, a verdict cache, fail-open behavior on the existing `ai_grading` alert key, and routing to the teacher queue. *Depends on: W1, W3.* *Complexity: 7/10 · ~8 files.*
 - [ ] **W7 — Review queue and overrides.** A per-item queue across the class, teacher verdicts, and "promote to accepted answer". Changing a key re-grades existing answers, and points are never removed without confirmation. *Depends on: W4, W6.* *Complexity: 6/10 · ~10 files.*
@@ -468,6 +468,30 @@ Each worksheet chooses its feedback mode:
 - **Feedback.** After grading, each item shows whether it was right, the fully marked answer, and any AI or teacher comment.
 - **Progress.** A reading-speed chart and running totals.
 - **Phone.** A single column. Grids and charts scroll sideways inside their own box; the page itself never does.
+
+### Student API
+
+Built in W4: handlers in `src/apis/worksheets`, rules in `src/pkg/worksheets/student.go`. Every route needs a signed-in user and answers in the usual `{"success", "data", "error"}` envelope.
+
+| Route | Does | Queries (baseline) |
+|---|---|---|
+| `GET /api/worksheets?course_id=N` | The course's published worksheets with the student's status, score and effective dates. Worksheets not open yet are listed with `window.open: false`. | 4, 5 with the paywall on |
+| `GET /api/worksheets/{id}` | Items, the student's answers, released keys, settings, window and score. | 7, 8 with the paywall on |
+| `PUT /api/worksheets/{id}/responses` | Autosave `{"answers": [{"itemId", "value"}]}`. Answers that can't change come back in `locked` instead of failing. | 5 |
+| `POST /api/worksheets/{id}/check` | Grade `{"itemIds": [...]}` now, optionally saving `answers` first. Per-item feedback worksheets only. | 14 |
+| `POST /api/worksheets/{id}/submit` | Grade everything still open, score completion items, and hand the worksheet in. | 13 |
+
+Errors: 404 for no access, a draft or a missing worksheet; 402 `payment_required` exactly as stories; 403 `not_open` before the open date and `closed` after the due date when late work is refused; 409 `already_submitted` and `checks_off`; 400 for bad input.
+
+Rules the API enforces:
+
+- **Access.** Super admins and the course's admins always; enrolled students of the course or any of its sections; anyone signed in on a trial course. Enrolled students then pass the stories' paywall rule through `models.CheckCourseContentLock`. Admins also skip the open date.
+- **Dates.** A section override replaces the worksheet's dates for students in that section; a student in several sections gets the most lenient dates. `late_policy: "closed"` refuses saves, checks and submits after the due date; any other value accepts late work and marks it late. Reading always works.
+- **Answers.** One row per item (`part_key` empty) holding the item's whole response shape from the grader contract, at most 32 KB. Chart-backed grids are graded from the item's own key until W11 moves their cells to `worksheet_chart_cells`.
+- **Checks.** Completion items (task, duration, print) aren't checkable; they score on submit, so ticking a box never locks it. A check stores the verdict and spends one of `checks_per_item`. A wrong or partly right answer with checks left reopens when the student edits it, and its key stays hidden until the answer is right, pending, or out of checks.
+- **Keys.** Released per item by that rule, and for every item once the worksheet is submitted.
+- **Pending.** Answers needing the AI tier or the teacher earn nothing until settled; a group with a pending child earns nothing until it settles. Submitting with anything pending leaves the score `submitted`; otherwise it is `graded`. W6 and W7 settle them.
+- **Scores.** Every grade ends by locking the student's `worksheet_scores` row and recomputing points, maximum and pending count from the stored answers inside that lock, so concurrent checks and later AI or teacher verdicts can't lose an update.
 
 ## Teacher experience
 

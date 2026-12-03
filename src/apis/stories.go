@@ -9,6 +9,7 @@ import (
 	"glossias/src/apis/billing"
 	"glossias/src/apis/handlers"
 	"glossias/src/apis/users"
+	wsapi "glossias/src/apis/worksheets"
 	"glossias/src/pkg/models"
 
 	"github.com/gorilla/mux"
@@ -17,9 +18,10 @@ import (
 // Handler is a wrapper that delegates to the handlers package
 type Handler struct {
 	*handlers.Handler
-	users   *users.Handler
-	billing *billing.Handler
-	logger  *slog.Logger
+	users      *users.Handler
+	billing    *billing.Handler
+	worksheets *wsapi.Handler
+	logger     *slog.Logger
 }
 
 // NewHandler creates a new API handler. produceGrading may be nil to run
@@ -38,10 +40,11 @@ func NewHandler(logger *slog.Logger, produceGrading *models.ProduceGradingServic
 	logger.Info("paywall", "enabled", models.PaywallEnabled(), "payments_paused", models.PaymentsPaused(),
 		"PAYWALL_ENABLED", os.Getenv("PAYWALL_ENABLED"))
 	return &Handler{
-		Handler: handlers.NewHandler(logger, produceGrading),
-		users:   users.NewHandler(logger),
-		billing: billing.NewHandler(logger, gateway),
-		logger:  logger,
+		Handler:    handlers.NewHandler(logger, produceGrading),
+		users:      users.NewHandler(logger),
+		billing:    billing.NewHandler(logger, gateway),
+		worksheets: wsapi.NewHandler(logger),
+		logger:     logger,
 	}
 }
 
@@ -52,6 +55,7 @@ func (h *Handler) RegisterRoutes(router *mux.Router) {
 	h.Handler.RegisterRoutes(storiesRouter)
 	h.users.RegisterRoutes(router)
 	h.billing.RegisterRoutes(router)
+	h.worksheets.RegisterRoutes(router)
 }
 
 func (h *Handler) BillingWebhook() http.HandlerFunc {

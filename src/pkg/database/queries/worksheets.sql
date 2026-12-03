@@ -525,3 +525,90 @@ SELECT * FROM worksheet_grading_log
 WHERE item_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $2;
+
+-- Student API (W4) ---------------------------------------------------------
+
+-- name: GetWorksheetCourseAccess :one
+-- Everything the student API needs to decide access to a course's worksheets
+-- in one round trip: admin rights, the trial flag, which of the course and its
+-- sections the user is enrolled in, and every section id (for the paywall).
+SELECT
+    (EXISTS (SELECT 1 FROM users u WHERE u.user_id = sqlc.arg(user_id) AND u.is_super_admin)
+     OR EXISTS (SELECT 1 FROM course_admins ca
+                WHERE ca.user_id = sqlc.arg(user_id) AND ca.course_id = c.course_id))::boolean AS is_admin,
+    c.is_trial,
+    ARRAY(
+        SELECT cu.course_id FROM course_users cu
+        WHERE cu.user_id = sqlc.arg(user_id)
+          AND (cu.course_id = c.course_id
+               OR cu.course_id IN (SELECT cs.section_course_id FROM course_sections cs
+                                   WHERE cs.parent_course_id = c.course_id))
+        ORDER BY cu.course_id
+    )::int[] AS enrolled_course_ids,
+    ARRAY(
+        SELECT cs.section_course_id FROM course_sections cs
+        WHERE cs.parent_course_id = c.course_id
+        ORDER BY cs.section_course_id
+    )::int[] AS section_ids
+FROM courses c
+WHERE c.course_id = sqlc.arg(course_id);
+
+-- name: ListWorksheetSectionDatesForSections :many
+SELECT sd.* FROM worksheet_section_dates sd
+JOIN worksheets w ON w.worksheet_id = sd.worksheet_id
+WHERE w.course_id = sqlc.arg(course_id)
+  AND sd.section_course_id = ANY(sqlc.arg(section_ids)::int[]);
+
+-- name: ListWorksheetScoresForUserInCourse :many
+SELECT s.* FROM worksheet_scores s
+JOIN worksheets w ON w.worksheet_id = s.worksheet_id
+WHERE w.course_id = sqlc.arg(course_id) AND s.user_id = sqlc.arg(user_id);
+
+-- name: AutosaveWorksheetResponses :many
+-- Writes answers while they are still open: never checked, or checked wrong
+-- or partly right with checks left. Reopening clears the verdict and points
+-- but keeps checks_used, so the next check spends one more.
+INSERT INTO worksheet_responses (
+    user_id, item_id, part_key, worksheet_id, value, state, checks_used
+)
+SELECT @user_id, p.item_id, p.part_key, @worksheet_id, CAST(p.value AS jsonb), 'saved', 0
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@part_keys::text[]) AS part_key,
+           unnest(@values::text[]) AS value
+) AS p
+WHERE EXISTS (
+    SELECT 1 FROM worksheet_items i
+    WHERE i.item_id = p.item_id AND i.worksheet_id = @worksheet_id AND i.deleted_at IS NULL
+)
+ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    state = 'saved',
+    verdict_source = NULL,
+    ai_confidence = NULL,
+    feedback = NULL,
+    points_awarded = NULL,
+    graded_at = NULL,
+    updated_at = now()
+WHERE worksheet_responses.state = 'saved'
+   OR (worksheet_responses.state IN ('incorrect', 'partial')
+       AND worksheet_responses.checks_used < @max_checks)
+RETURNING *;
+
+-- name: ListWorksheetResponsesForScore :many
+-- Read inside the score lock so totals include every committed grade.
+SELECT r.* FROM worksheet_responses r
+JOIN worksheet_items i ON i.item_id = r.item_id
+WHERE r.worksheet_id = $1 AND r.user_id = $2 AND i.deleted_at IS NULL
+ORDER BY r.item_id, r.part_key;
+
+-- name: InsertWorksheetEvents :exec
+INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
+SELECT @user_id, @worksheet_id, NULLIF(e.item_id, 0), NULLIF(e.part_key, ''), e.event,
+       CAST(NULLIF(e.value, '') AS jsonb), NULLIF(@actor_id::text, '')
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@part_keys::text[]) AS part_key,
+           unnest(@events::text[]) AS event,
+           unnest(@values::text[]) AS value
+) AS e;

@@ -7,7 +7,26 @@ import (
 	"strings"
 
 	"glossias/src/pkg/generated/db"
+	"glossias/src/pkg/models"
 )
+
+// EnsureGradingPrompt seeds the built-in default as the first, active
+// version when the table is empty. Grading still runs without it, using
+// the same text as a fallback.
+func EnsureGradingPrompt(ctx context.Context) error {
+	if err := ready(); err != nil {
+		return err
+	}
+	n, err := queries.CountWorksheetGradingPrompts(ctx)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	_, err = SaveGradingPrompt(ctx, models.DefaultWorksheetGradingSystemPrompt, "Built-in default", "")
+	return err
+}
 
 // GetActiveGradingPrompt returns the prompt version currently marked active.
 func GetActiveGradingPrompt(ctx context.Context) (GradingPrompt, error) {

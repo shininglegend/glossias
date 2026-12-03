@@ -32,7 +32,9 @@ type ProduceGradingService struct {
 	// GradingErrorStreakLimit (or at once for a rejected key) an incident is
 	// raised through the process-wide alerter; the next answer from the
 	// model resolves it. Verdict problems and quota refusals do not count.
-	apiErrors failureStreak
+	// Produce and worksheet grading share this streak: one Claude outage,
+	// one ai_grading incident.
+	apiErrors *failureStreak
 
 	// sem bounds concurrent grading calls so a burst of submissions cannot
 	// open an unbounded number of API connections.
@@ -57,7 +59,23 @@ const (
 	// gradingStoreTimeout bounds each database write made after the model
 	// call, independent of the job context (which may have expired).
 	gradingStoreTimeout = 5 * time.Second
+
+	// A worksheet check can grade every item on the sheet at once, so the
+	// per-minute cap sits above one worksheet. The daily cap still bounds
+	// what one account can spend.
+	worksheetGradingPerMinute = 40
+	worksheetGradingPerDay    = 200
 )
+
+// worksheetGradingQuota is separate from the Produce quota: the two features
+// share the API and the ai_grading alert, and each has its own budget.
+var worksheetGradingQuota = newUserQuota(worksheetGradingPerMinute, worksheetGradingPerDay, gradingQuotaIdleExpiry)
+
+// AllowWorksheetGrading reports whether this user may spend one worksheet
+// grading call right now.
+func AllowWorksheetGrading(userID string, now time.Time) bool {
+	return worksheetGradingQuota.allow(userID, now)
+}
 
 // ErrGradingQuotaExceeded is recorded in produce_grading_log when a submission
 // was left ungraded because the user was over the per-user grading quota.
@@ -77,12 +95,13 @@ const GradingIncidentKey = "ai_grading"
 // NewProduceGradingService wires a grader into the background pipeline.
 func NewProduceGradingService(grader ProduceGrader, logger *slog.Logger) *ProduceGradingService {
 	return &ProduceGradingService{
-		grader:  grader,
-		log:     logger,
-		quota:   newUserQuota(gradingPerMinute, gradingPerDay, gradingQuotaIdleExpiry),
-		sem:     make(chan struct{}, gradingMaxConcurrent),
-		timeout: gradingJobTimeout,
-		now:     time.Now,
+		grader:    grader,
+		log:       logger,
+		quota:     newUserQuota(gradingPerMinute, gradingPerDay, gradingQuotaIdleExpiry),
+		apiErrors: &gradingAPIErrors,
+		sem:       make(chan struct{}, gradingMaxConcurrent),
+		timeout:   gradingJobTimeout,
+		now:       time.Now,
 	}
 }
 
@@ -224,14 +243,38 @@ func (s *ProduceGradingService) gradeAttempt(ctx context.Context, submission Pro
 	return grade, trace, prompt.ID, err
 }
 
-// noteAPIOutcome feeds one grading call's result to the outage detector. Any
-// outcome other than a GradingAPIError means the model answered, even if the
-// verdict was unusable, and proves the API is up.
+// gradingAPIErrors is the one Claude-API failure streak for Produce and
+// worksheet grading. A success from either proves the API is up.
+var gradingAPIErrors failureStreak
+
+// ResetGradingAPIStreak zeroes the shared streak. Tests call it so one case
+// cannot leak into the next.
+func ResetGradingAPIStreak() { gradingAPIErrors = failureStreak{} }
+
+// NoteGradingAPIOutcome records one grading call on the shared streak and
+// raises or resolves the ai_grading incident. A nil error, a refusal, a
+// cut-off, or an unparseable verdict means the model answered. Quota
+// refusals must not be passed here. log may be nil.
+func NoteGradingAPIOutcome(ctx context.Context, log *slog.Logger, err error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	noteGradingAPIOutcome(ctx, &gradingAPIErrors, err, log)
+}
+
+// noteAPIOutcome feeds one Produce call's result to the shared detector.
 func (s *ProduceGradingService) noteAPIOutcome(ctx context.Context, err error) {
+	NoteGradingAPIOutcome(ctx, s.log, err)
+}
+
+// noteGradingAPIOutcome is the outage detector. Any outcome other than a
+// GradingAPIError means the model answered, even if the verdict was
+// unusable, and proves the API is up.
+func noteGradingAPIOutcome(ctx context.Context, streak *failureStreak, err error, log *slog.Logger) {
 	var apiErr *GradingAPIError
 	if !errors.As(err, &apiErr) {
-		if s.apiErrors.reset() {
-			s.log.InfoContext(ctx, "AI grading recovered; resolving incident")
+		if streak.reset() {
+			log.InfoContext(ctx, "AI grading recovered; resolving incident")
 			if a := currentAlerter(); a != nil {
 				a.Resolve(ctx, GradingIncidentKey, "a grading call reached the model")
 			}
@@ -239,19 +282,19 @@ func (s *ProduceGradingService) noteAPIOutcome(ctx context.Context, err error) {
 		return
 	}
 
-	n := s.apiErrors.fail()
+	n := streak.fail()
 	if n < GradingErrorStreakLimit && !apiErr.Permanent() {
-		s.log.WarnContext(ctx, "Claude API call failed", "streak", n,
+		log.WarnContext(ctx, "Claude API call failed", "streak", n,
 			"raise_at", GradingErrorStreakLimit, "status", apiErr.StatusCode, "error", err)
 		return
 	}
-	if !s.apiErrors.report() {
-		// Already raised for this outage; the per-submission ERROR line in
-		// Enqueue keeps recording each failure.
+	if !streak.report() {
+		// Already raised for this outage; the caller's ERROR line keeps
+		// recording each failure.
 		return
 	}
 	inc := gradingIncident(n, apiErr)
-	s.log.ErrorContext(ctx, "AI grading failing; raising incident",
+	log.ErrorContext(ctx, "AI grading failing; raising incident",
 		"streak", n, "status", apiErr.StatusCode, "permanent", apiErr.Permanent(), "error", err)
 	if a := currentAlerter(); a != nil {
 		a.Raise(ctx, inc)
@@ -268,11 +311,11 @@ func gradingIncident(streak int, apiErr *GradingAPIError) alerting.Incident {
 	switch {
 	case apiErr.Permanent():
 		inc.Title = fmt.Sprintf("AI grading key rejected (HTTP %d)", apiErr.StatusCode)
-		inc.Summary = "The Claude API rejected ANTHROPIC_API_KEY; every Produce submission is stored ungraded until the key is fixed."
+		inc.Summary = "The Claude API rejected ANTHROPIC_API_KEY; Produce submissions are stored ungraded and worksheet answers wait on the teacher until the key is fixed."
 	case apiErr.StatusCode != 0:
-		inc.Summary = fmt.Sprintf("%d consecutive Claude API calls failed (last HTTP %d); Produce submissions are being stored ungraded.", streak, apiErr.StatusCode)
+		inc.Summary = fmt.Sprintf("%d consecutive Claude API calls failed (last HTTP %d); Produce submissions are stored ungraded and worksheet answers wait on the teacher.", streak, apiErr.StatusCode)
 	default:
-		inc.Summary = fmt.Sprintf("%d consecutive Claude API calls failed to complete; Produce submissions are being stored ungraded.", streak)
+		inc.Summary = fmt.Sprintf("%d consecutive Claude API calls failed to complete; Produce submissions are stored ungraded and worksheet answers wait on the teacher.", streak)
 	}
 	return inc
 }

@@ -2386,6 +2386,51 @@ func (q *Queries) SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetAc
 	return err
 }
 
+const settleWorksheetAIResponse = `-- name: SettleWorksheetAIResponse :execrows
+UPDATE worksheet_responses SET
+    state = $1,
+    verdict_source = NULLIF($2::text, ''),
+    ai_confidence = NULLIF($3::text, '')::real,
+    feedback = NULLIF($4::text, ''),
+    points_awarded = NULLIF($5::text, '')::numeric,
+    graded_at = now(),
+    updated_at = now()
+WHERE user_id = $6
+  AND item_id = $7
+  AND part_key = $8
+  AND state = 'pending_ai'
+`
+
+type SettleWorksheetAIResponseParams struct {
+	State         string `json:"state"`
+	VerdictSource string `json:"verdict_source"`
+	AiConfidence  string `json:"ai_confidence"`
+	Feedback      string `json:"feedback"`
+	PointsAwarded string `json:"points_awarded"`
+	UserID        string `json:"user_id"`
+	ItemID        int32  `json:"item_id"`
+	PartKey       string `json:"part_key"`
+}
+
+// Applies an AI outcome only while the answer is still waiting on the AI
+// tier. Zero rows means the student reopened the item; the caller leaves it.
+func (q *Queries) SettleWorksheetAIResponse(ctx context.Context, arg SettleWorksheetAIResponseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleWorksheetAIResponse,
+		arg.State,
+		arg.VerdictSource,
+		arg.AiConfidence,
+		arg.Feedback,
+		arg.PointsAwarded,
+		arg.UserID,
+		arg.ItemID,
+		arg.PartKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const softDeleteWorksheetItem = `-- name: SoftDeleteWorksheetItem :execrows
 UPDATE worksheet_items SET deleted_at = now()
 WHERE (item_id = $1 OR parent_id = $1) AND deleted_at IS NULL

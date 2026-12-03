@@ -472,6 +472,22 @@ RETURNING *;
 -- name: DeleteWorksheetAIVerdictsByItem :exec
 DELETE FROM worksheet_ai_verdicts WHERE item_id = $1;
 
+-- name: SettleWorksheetAIResponse :execrows
+-- Applies an AI outcome only while the answer is still waiting on the AI
+-- tier. Zero rows means the student reopened the item; the caller leaves it.
+UPDATE worksheet_responses SET
+    state = sqlc.arg(state),
+    verdict_source = NULLIF(sqlc.arg(verdict_source)::text, ''),
+    ai_confidence = NULLIF(sqlc.arg(ai_confidence)::text, '')::real,
+    feedback = NULLIF(sqlc.arg(feedback)::text, ''),
+    points_awarded = NULLIF(sqlc.arg(points_awarded)::text, '')::numeric,
+    graded_at = now(),
+    updated_at = now()
+WHERE user_id = sqlc.arg(user_id)
+  AND item_id = sqlc.arg(item_id)
+  AND part_key = sqlc.arg(part_key)
+  AND state = 'pending_ai';
+
 -- name: GetActiveWorksheetGradingPrompt :one
 SELECT p.id, p.prompt_text, p.note, p.created_by, p.created_at
 FROM worksheet_grading_active_prompt a

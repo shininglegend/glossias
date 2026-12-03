@@ -40,6 +40,7 @@ func (f *fakeGrader) callCount() int {
 
 func newTestGradingService(t *testing.T, grader ProduceGrader) (*ProduceGradingService, *database.MockDBTX) {
 	t.Helper()
+	ResetGradingAPIStreak()
 	mockDB := database.NewMockDBTX()
 	SetDB(mockDB)
 	t.Cleanup(func() { SetDB(struct{}{}) })

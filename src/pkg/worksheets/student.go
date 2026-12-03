@@ -671,6 +671,10 @@ func gradeAndStore(ctx context.Context, userID string, s session, current *Score
 			}
 			out.Items = append(out.Items, o)
 		}
+		// The rows are stored. Grading runs after this returns, and takes
+		// its own score lock, so a later failure here cannot leave the
+		// answer pending with nobody to grade it.
+		enqueueAI(userID, s, byItem, answerOf, out.Items)
 		if err := attachKeys(ctx, s.sheet.ID, released, out.Items); err != nil {
 			return GradeOutcome{}, err
 		}

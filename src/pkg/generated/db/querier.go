@@ -518,6 +518,9 @@ type Querier interface {
 	SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetActiveWorksheetGradingPromptParams) error
 	SetUserStripeCustomerID(ctx context.Context, arg SetUserStripeCustomerIDParams) error
 	SettleStoryAttemptsAfter(ctx context.Context, arg SettleStoryAttemptsAfterParams) error
+	// Applies an AI outcome only while the answer is still waiting on the AI
+	// tier. Zero rows means the student reopened the item; the caller leaves it.
+	SettleWorksheetAIResponse(ctx context.Context, arg SettleWorksheetAIResponseParams) (int64, error)
 	SoftDeleteWorksheetItem(ctx context.Context, itemID int32) (int64, error)
 	// StartProduceAttempt records when the student began a segment. A second call
 	// for the same segment is a no-op update so the original start is returned:

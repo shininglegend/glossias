@@ -93,12 +93,14 @@ func main() {
 	}
 	clerk.SetKey(clerk_key)
 
-	// AI grading of Produce submissions runs in the background and is optional:
-	// without an API key submissions are stored ungraded.
-	// The grader's system prompt is versioned in the database and edited on the
-	// admin System page; make sure the first version is on record.
+	// AI grading runs in the background and is optional. Without an API key,
+	// Produce submissions and worksheet answers that need the AI tier are
+	// stored ungraded. Both prompts are versioned in the database.
 	if err := models.EnsureProduceGradingPrompt(context.Background()); err != nil {
 		logger.Warn("Could not seed the Produce grading prompt; grading will use the built-in default", "error", err)
+	}
+	if err := worksheets.EnsureGradingPrompt(context.Background()); err != nil {
+		logger.Warn("Could not seed the worksheet grading prompt; grading will use the built-in default", "error", err)
 	}
 	// Operator alerting: conditions that need a human (a payments pause, an
 	// AI grading outage) raise Better Stack incidents directly rather than
@@ -112,9 +114,10 @@ func main() {
 	var produceGrading *models.ProduceGradingService
 	if grader, ok := models.NewAnthropicGraderFromEnv(); ok {
 		produceGrading = models.NewProduceGradingService(grader, logger)
+		worksheets.SetAIGrading(worksheets.NewAIGradingService(grader, logger))
 		logger.Info("AI grading enabled", "model", models.GradingModel)
 	} else {
-		logger.Warn("ANTHROPIC_API_KEY not set; Produce submissions will not be AI-graded")
+		logger.Warn("ANTHROPIC_API_KEY not set; Produce submissions and worksheet answers that need AI will be stored ungraded")
 	}
 	// Payments fail-open: re-apply a pause persisted before this start so a
 	// redeploy cannot hide a lifted paywall; the alerter is told again.

@@ -245,12 +245,3 @@ func gradebookRequest(path string, vars map[string]string) *http.Request {
 	}
 	return req.WithContext(context.WithValue(req.Context(), auth.UserIDKey, "admin-1"))
 }
-
-func mustNum(t *testing.T, s string) pgtype.Numeric {
-	t.Helper()
-	var n pgtype.Numeric
-	if err := n.Scan(s); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}

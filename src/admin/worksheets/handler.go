@@ -1,5 +1,5 @@
-// Package worksheets serves the professor library under /api/admin/worksheets
-// (WORKSHEETS.md task W10): media, passages, the legend, and story links.
+// Package worksheets serves the professor library (W10) and paradigm charts (W11)
+// under /api/admin.
 package worksheets
 
 import (
@@ -34,7 +34,7 @@ func NewHandler(logger *slog.Logger) *Handler {
 	return &Handler{log: logger, now: time.Now}
 }
 
-// RegisterRoutes mounts the library on the /api/admin router.
+// RegisterRoutes mounts the library and paradigm charts on the /api/admin router.
 func (h *Handler) RegisterRoutes(r *mux.Router) {
 	lib := r.PathPrefix("/worksheets/library").Subrouter()
 	lib.HandleFunc("", h.library).Methods(http.MethodGet)
@@ -50,6 +50,7 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 	lib.HandleFunc("/legend", h.createLegend).Methods(http.MethodPost)
 	lib.HandleFunc("/legend/{id:[0-9]+}", h.legend).Methods(http.MethodPut, http.MethodDelete)
 	lib.HandleFunc("/worksheets/{id:[0-9]+}/story", h.storyLink).Methods(http.MethodPut)
+	h.registerChartRoutes(r)
 }
 
 func (h *Handler) library(w http.ResponseWriter, r *http.Request) {

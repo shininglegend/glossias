@@ -204,6 +204,13 @@ function crossGrid(
   config: Record<string, unknown>,
   key: Record<string, unknown> | null,
 ): string | null {
+  if (config.chart_ref && typeof config.chart_ref === "object") {
+    const keyed = key ? obj(key.cells) : {};
+    if (Object.keys(keyed).length > 0) {
+      return "a chart-backed grid keeps its key on the chart";
+    }
+    return null;
+  }
   const cells = obj(config.cells);
   const keyed = key ? obj(key.cells) : {};
   for (const [id, raw] of Object.entries(cells)) {

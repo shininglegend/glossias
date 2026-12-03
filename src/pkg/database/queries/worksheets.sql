@@ -411,6 +411,50 @@ ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
     updated_at = now()
 RETURNING *;
 
+-- name: ListWorksheetChartsForGrading :many
+SELECT chart_id, course_id, chart_key, definition, answer_key
+FROM worksheet_charts
+WHERE course_id = @course_id
+  AND (
+    chart_key = ANY(@chart_keys::text[])
+    OR chart_id = ANY(@chart_ids::int[])
+  )
+ORDER BY chart_key, chart_id;
+
+-- name: ListWorksheetChartsForStudentByRef :many
+SELECT chart_id, course_id, chart_key, definition
+FROM worksheet_charts
+WHERE course_id = @course_id
+  AND (
+    chart_key = ANY(@chart_keys::text[])
+    OR chart_id = ANY(@chart_ids::int[])
+  )
+ORDER BY chart_key, chart_id;
+
+-- name: ListWorksheetChartCellsForCharts :many
+SELECT user_id, chart_id, row_key, col_key, value, correct, updated_at
+FROM worksheet_chart_cells
+WHERE user_id = @user_id
+  AND chart_id = ANY(@chart_ids::int[])
+ORDER BY chart_id, row_key, col_key;
+
+-- name: UpsertWorksheetChartCellsBatch :many
+INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
+SELECT @user_id, p.chart_id, p.row_key, p.col_key, p.value,
+       CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
+FROM (
+    SELECT unnest(@chart_ids::int[]) AS chart_id,
+           unnest(@row_keys::text[]) AS row_key,
+           unnest(@col_keys::text[]) AS col_key,
+           unnest(@values::text[]) AS value,
+           unnest(@corrects::text[]) AS correct
+) AS p
+ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    correct = EXCLUDED.correct,
+    updated_at = now()
+RETURNING *;
+
 -- name: CreateWorksheetEvent :one
 INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
 VALUES ($1, $2, $3, $4, $5, CAST(sqlc.narg(value)::text AS jsonb), $6)

@@ -14,6 +14,166 @@ export type WorksheetItemType =
   | "print"
   | "group";
 
+export namespace ChartAnswerKey {
+  export interface ParadigmChartAnswerKey {
+    cells: {
+      [k: string]: {
+        /**
+         * @minItems 1
+         */
+        accepted: [string, ...string[]];
+      };
+    };
+  }
+}
+export namespace ChartDefinition {
+  export type Id = string;
+  export type Row = {
+    id: Id;
+    lexeme?: string;
+    gloss?: string;
+    root?: string;
+    state: "fill" | "given" | "not_applicable";
+    given_col?: Id;
+    asterisk?: boolean;
+  } & {
+    id: Id;
+    lexeme?: string;
+    gloss?: string;
+    root?: string;
+    state: "fill" | "given" | "not_applicable";
+    given_col?: Id;
+    asterisk?: boolean;
+  };
+
+  export interface ParadigmChartDefinition {
+    shape: "qatal" | "yiqtol" | "qotel" | "custom";
+    /**
+     * @minItems 1
+     */
+    columns: [Column, ...Column[]];
+    /**
+     * @minItems 1
+     */
+    rows: [Row, ...Row[]];
+    cells?: {
+      [k: string]: Cell;
+    };
+    panels?: Panel[];
+    hints?: Hint[];
+  }
+  export interface Column {
+    id: Id;
+    label: WorksheetRichText;
+  }
+  export interface WorksheetRichText {
+    type: "doc";
+    /**
+     * @minItems 1
+     */
+    content: [Block, ...Block[]];
+  }
+  export interface Block {
+    type: "paragraph";
+    content: (
+      | Text
+      | GrammarRef
+      | VerseRef
+      | Footnote
+      | Media
+      | PersonCue
+      | Legend
+      | Speaker
+      | Link
+      | Placeholder
+      | Blank
+    )[];
+  }
+  export interface Text {
+    type: "text";
+    text: string;
+    lang?: "en" | "target";
+    bold?: boolean;
+    italic?: boolean;
+  }
+  export interface GrammarRef {
+    type: "grammar_ref";
+    section: string;
+  }
+  export interface VerseRef {
+    type: "verse_ref";
+    ref: string;
+  }
+  export interface Footnote {
+    type: "footnote";
+    id: string;
+    text: string;
+  }
+  export interface Media {
+    type: "media";
+    kind: "image" | "audio" | "video";
+    media_id?: number;
+    url?: string;
+    alt?: string;
+    start_seconds?: number;
+    end_seconds?: number;
+  }
+  export interface PersonCue {
+    type: "person_cue";
+    cue:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
+  }
+  export interface Legend {
+    type: "legend";
+    name: string;
+  }
+  export interface Speaker {
+    type: "speaker";
+    name: string;
+  }
+  export interface Link {
+    type: "link";
+    target: "media" | "passage" | "chart";
+    name?: string;
+    id?: number;
+  }
+  export interface Placeholder {
+    type: "placeholder";
+  }
+  export interface Blank {
+    type: "blank";
+    id: string;
+    width?: "short" | "medium" | "long";
+  }
+  export interface Cell {
+    state?: "given" | "blank" | "disabled";
+    text?: string;
+  }
+  export interface Panel {
+    id: Id;
+    kind: "vowel_template" | "model" | "infinitive" | "custom";
+    body: WorksheetRichText;
+  }
+  export interface Hint {
+    id: Id;
+    rows?: Id[];
+    show?: "always" | "after_grading";
+    body: WorksheetRichText;
+    link?: {
+      chart_key: string;
+      label?: string;
+    };
+  }
+}
 export namespace ChoiceAnswerKey {
   export interface ChoiceAnswerKey {
     /**

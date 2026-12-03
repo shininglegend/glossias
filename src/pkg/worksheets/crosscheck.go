@@ -187,6 +187,7 @@ func crossGrid(in Item) error {
 				ID string `json:"id"`
 			} `json:"options"`
 		} `json:"cells"`
+		ChartRef json.RawMessage `json:"chart_ref"`
 	}
 	if err := json.Unmarshal(in.Config, &cfg); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -200,6 +201,14 @@ func crossGrid(in Item) error {
 		if err := json.Unmarshal(in.AnswerKey, &key); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
+	}
+	// A chart-backed grid is graded from the chart's key after ExpandChart
+	// fills config.cells. An item-level key would disagree with that chart.
+	if chartRefPresent(cfg.ChartRef) {
+		if len(key.Cells) > 0 {
+			return fmt.Errorf("%w: a chart-backed grid keeps its key on the chart", ErrInvalid)
+		}
+		return nil
 	}
 	for id, cell := range cfg.Cells {
 		if err := sharedPattern(cell.Pattern); err != nil {

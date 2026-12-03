@@ -3,11 +3,13 @@ package worksheets
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"glossias/src/pkg/generated/db"
 	"glossias/src/pkg/models"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // queries is the SQLC handle. SetDB points it at the same connection the
@@ -63,4 +65,24 @@ func dbErr(err error) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+// writeErr maps a unique violation to ErrDuplicate and a foreign-key
+// violation to ErrInvalid. Other errors pass through.
+func writeErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	switch pgErr.Code {
+	case "23505":
+		return fmt.Errorf("%w: %s", models.ErrDuplicate, pgErr.ConstraintName)
+	case "23503":
+		return fmt.Errorf("%w: %s", ErrInvalid, pgErr.ConstraintName)
+	default:
+		return err
+	}
 }

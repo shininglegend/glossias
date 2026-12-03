@@ -503,6 +503,49 @@ func (q *Queries) CreateWorksheetItem(ctx context.Context, arg CreateWorksheetIt
 	return i, err
 }
 
+const createWorksheetLegend = `-- name: CreateWorksheetLegend :one
+INSERT INTO worksheet_legend (course_id, name, kind, label, media_id, position)
+VALUES (
+    $1, $2, $3, $4, $5,
+    COALESCE(
+        $6::int,
+        (SELECT COALESCE(MAX(position), -1) + 1 FROM worksheet_legend WHERE course_id = $1)
+    )
+)
+RETURNING legend_id, course_id, name, kind, label, media_id, position
+`
+
+type CreateWorksheetLegendParams struct {
+	CourseID int32       `json:"course_id"`
+	Name     string      `json:"name"`
+	Kind     string      `json:"kind"`
+	Label    string      `json:"label"`
+	MediaID  pgtype.Int4 `json:"media_id"`
+	Position pgtype.Int4 `json:"position"`
+}
+
+func (q *Queries) CreateWorksheetLegend(ctx context.Context, arg CreateWorksheetLegendParams) (WorksheetLegend, error) {
+	row := q.db.QueryRow(ctx, createWorksheetLegend,
+		arg.CourseID,
+		arg.Name,
+		arg.Kind,
+		arg.Label,
+		arg.MediaID,
+		arg.Position,
+	)
+	var i WorksheetLegend
+	err := row.Scan(
+		&i.LegendID,
+		&i.CourseID,
+		&i.Name,
+		&i.Kind,
+		&i.Label,
+		&i.MediaID,
+		&i.Position,
+	)
+	return i, err
+}
+
 const createWorksheetMedia = `-- name: CreateWorksheetMedia :one
 
 INSERT INTO worksheet_media (course_id, name, kind, url, bucket, file_path, story_id)
@@ -548,17 +591,23 @@ func (q *Queries) CreateWorksheetMedia(ctx context.Context, arg CreateWorksheetM
 }
 
 const createWorksheetPassage = `-- name: CreateWorksheetPassage :one
-INSERT INTO worksheet_passages (course_id, name, story_id, lines, language_code)
-VALUES ($1, $2, $3, CAST($5::text AS jsonb), $4)
-RETURNING passage_id, course_id, name, story_id, lines, language_code
+INSERT INTO worksheet_passages (
+    course_id, name, story_id, lines, language_code, numbering, show_vowels, show_cantillation
+) VALUES (
+    $1, $2, $3, CAST($8::text AS jsonb), $4, $5, $6, $7
+)
+RETURNING passage_id, course_id, name, story_id, lines, language_code, numbering, show_vowels, show_cantillation
 `
 
 type CreateWorksheetPassageParams struct {
-	CourseID     int32       `json:"course_id"`
-	Name         string      `json:"name"`
-	StoryID      pgtype.Int4 `json:"story_id"`
-	LanguageCode string      `json:"language_code"`
-	Lines        pgtype.Text `json:"lines"`
+	CourseID         int32       `json:"course_id"`
+	Name             string      `json:"name"`
+	StoryID          pgtype.Int4 `json:"story_id"`
+	LanguageCode     string      `json:"language_code"`
+	Numbering        string      `json:"numbering"`
+	ShowVowels       bool        `json:"show_vowels"`
+	ShowCantillation bool        `json:"show_cantillation"`
+	Lines            pgtype.Text `json:"lines"`
 }
 
 func (q *Queries) CreateWorksheetPassage(ctx context.Context, arg CreateWorksheetPassageParams) (WorksheetPassage, error) {
@@ -567,6 +616,9 @@ func (q *Queries) CreateWorksheetPassage(ctx context.Context, arg CreateWorkshee
 		arg.Name,
 		arg.StoryID,
 		arg.LanguageCode,
+		arg.Numbering,
+		arg.ShowVowels,
+		arg.ShowCantillation,
 		arg.Lines,
 	)
 	var i WorksheetPassage
@@ -577,6 +629,9 @@ func (q *Queries) CreateWorksheetPassage(ctx context.Context, arg CreateWorkshee
 		&i.StoryID,
 		&i.Lines,
 		&i.LanguageCode,
+		&i.Numbering,
+		&i.ShowVowels,
+		&i.ShowCantillation,
 	)
 	return i, err
 }
@@ -668,6 +723,15 @@ DELETE FROM worksheet_charts WHERE chart_id = $1
 
 func (q *Queries) DeleteWorksheetChart(ctx context.Context, chartID int32) error {
 	_, err := q.db.Exec(ctx, deleteWorksheetChart, chartID)
+	return err
+}
+
+const deleteWorksheetLegend = `-- name: DeleteWorksheetLegend :exec
+DELETE FROM worksheet_legend WHERE legend_id = $1
+`
+
+func (q *Queries) DeleteWorksheetLegend(ctx context.Context, legendID int32) error {
+	_, err := q.db.Exec(ctx, deleteWorksheetLegend, legendID)
 	return err
 }
 
@@ -1018,6 +1082,25 @@ func (q *Queries) GetWorksheetItem(ctx context.Context, itemID int32) (Worksheet
 	return i, err
 }
 
+const getWorksheetLegend = `-- name: GetWorksheetLegend :one
+SELECT legend_id, course_id, name, kind, label, media_id, position FROM worksheet_legend WHERE legend_id = $1
+`
+
+func (q *Queries) GetWorksheetLegend(ctx context.Context, legendID int32) (WorksheetLegend, error) {
+	row := q.db.QueryRow(ctx, getWorksheetLegend, legendID)
+	var i WorksheetLegend
+	err := row.Scan(
+		&i.LegendID,
+		&i.CourseID,
+		&i.Name,
+		&i.Kind,
+		&i.Label,
+		&i.MediaID,
+		&i.Position,
+	)
+	return i, err
+}
+
 const getWorksheetMedia = `-- name: GetWorksheetMedia :one
 SELECT media_id, course_id, name, kind, url, bucket, file_path, story_id FROM worksheet_media WHERE media_id = $1
 `
@@ -1039,7 +1122,7 @@ func (q *Queries) GetWorksheetMedia(ctx context.Context, mediaID int32) (Workshe
 }
 
 const getWorksheetPassage = `-- name: GetWorksheetPassage :one
-SELECT passage_id, course_id, name, story_id, lines, language_code FROM worksheet_passages WHERE passage_id = $1
+SELECT passage_id, course_id, name, story_id, lines, language_code, numbering, show_vowels, show_cantillation FROM worksheet_passages WHERE passage_id = $1
 `
 
 func (q *Queries) GetWorksheetPassage(ctx context.Context, passageID int32) (WorksheetPassage, error) {
@@ -1052,6 +1135,9 @@ func (q *Queries) GetWorksheetPassage(ctx context.Context, passageID int32) (Wor
 		&i.StoryID,
 		&i.Lines,
 		&i.LanguageCode,
+		&i.Numbering,
+		&i.ShowVowels,
+		&i.ShowCantillation,
 	)
 	return i, err
 }
@@ -1317,6 +1403,62 @@ func (q *Queries) InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWo
 	return i, err
 }
 
+const insertWorksheetLegendDefaults = `-- name: InsertWorksheetLegendDefaults :many
+INSERT INTO worksheet_legend (course_id, name, kind, label, position)
+SELECT $1::int, src.name, src.kind, src.label, src.pos
+FROM (
+    SELECT generate_subscripts($2::text[], 1) AS ord,
+           unnest($2::text[]) AS name,
+           unnest($3::text[]) AS kind,
+           unnest($4::text[]) AS label,
+           unnest($5::int[]) AS pos
+) AS src
+ON CONFLICT (course_id, name) DO NOTHING
+RETURNING legend_id, course_id, name, kind, label, media_id, position
+`
+
+type InsertWorksheetLegendDefaultsParams struct {
+	CourseID  int32    `json:"course_id"`
+	Names     []string `json:"names"`
+	Kinds     []string `json:"kinds"`
+	Labels    []string `json:"labels"`
+	Positions []int32  `json:"positions"`
+}
+
+func (q *Queries) InsertWorksheetLegendDefaults(ctx context.Context, arg InsertWorksheetLegendDefaultsParams) ([]WorksheetLegend, error) {
+	rows, err := q.db.Query(ctx, insertWorksheetLegendDefaults,
+		arg.CourseID,
+		arg.Names,
+		arg.Kinds,
+		arg.Labels,
+		arg.Positions,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetLegend{}
+	for rows.Next() {
+		var i WorksheetLegend
+		if err := rows.Scan(
+			&i.LegendID,
+			&i.CourseID,
+			&i.Name,
+			&i.Kind,
+			&i.Label,
+			&i.MediaID,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const itemHasResponses = `-- name: ItemHasResponses :one
 SELECT EXISTS (
     SELECT 1 FROM worksheet_responses WHERE item_id = $1
@@ -1550,6 +1692,51 @@ func (q *Queries) ListWorksheetChartsForStudent(ctx context.Context, courseID in
 			&i.CourseID,
 			&i.ChartKey,
 			&i.Definition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorksheetCourseStories = `-- name: ListWorksheetCourseStories :many
+SELECT s.story_id, s.week_number, s.day_letter, COALESCE(en.title, '') AS title
+FROM stories s
+LEFT JOIN story_titles en ON en.story_id = s.story_id AND en.language_code = 'en'
+WHERE s.course_id = $1
+   OR EXISTS (
+       SELECT 1 FROM course_stories cs
+       WHERE cs.course_id = $1 AND cs.story_id = s.story_id
+   )
+ORDER BY s.week_number, s.day_letter, s.story_id
+`
+
+type ListWorksheetCourseStoriesRow struct {
+	StoryID    int32  `json:"story_id"`
+	WeekNumber int32  `json:"week_number"`
+	DayLetter  string `json:"day_letter"`
+	Title      string `json:"title"`
+}
+
+// Stories a course owns or has linked, for the library pickers.
+func (q *Queries) ListWorksheetCourseStories(ctx context.Context, courseID pgtype.Int4) ([]ListWorksheetCourseStoriesRow, error) {
+	rows, err := q.db.Query(ctx, listWorksheetCourseStories, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorksheetCourseStoriesRow{}
+	for rows.Next() {
+		var i ListWorksheetCourseStoriesRow
+		if err := rows.Scan(
+			&i.StoryID,
+			&i.WeekNumber,
+			&i.DayLetter,
+			&i.Title,
 		); err != nil {
 			return nil, err
 		}
@@ -1822,6 +2009,38 @@ func (q *Queries) ListWorksheetItemsForStudent(ctx context.Context, worksheetID 
 	return items, nil
 }
 
+const listWorksheetLegendByCourse = `-- name: ListWorksheetLegendByCourse :many
+SELECT legend_id, course_id, name, kind, label, media_id, position FROM worksheet_legend WHERE course_id = $1 ORDER BY position, legend_id
+`
+
+func (q *Queries) ListWorksheetLegendByCourse(ctx context.Context, courseID int32) ([]WorksheetLegend, error) {
+	rows, err := q.db.Query(ctx, listWorksheetLegendByCourse, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetLegend{}
+	for rows.Next() {
+		var i WorksheetLegend
+		if err := rows.Scan(
+			&i.LegendID,
+			&i.CourseID,
+			&i.Name,
+			&i.Kind,
+			&i.Label,
+			&i.MediaID,
+			&i.Position,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetMediaByCourse = `-- name: ListWorksheetMediaByCourse :many
 SELECT media_id, course_id, name, kind, url, bucket, file_path, story_id FROM worksheet_media WHERE course_id = $1 ORDER BY name, media_id
 `
@@ -1856,7 +2075,7 @@ func (q *Queries) ListWorksheetMediaByCourse(ctx context.Context, courseID int32
 }
 
 const listWorksheetPassagesByCourse = `-- name: ListWorksheetPassagesByCourse :many
-SELECT passage_id, course_id, name, story_id, lines, language_code FROM worksheet_passages WHERE course_id = $1 ORDER BY name, passage_id
+SELECT passage_id, course_id, name, story_id, lines, language_code, numbering, show_vowels, show_cantillation FROM worksheet_passages WHERE course_id = $1 ORDER BY name, passage_id
 `
 
 func (q *Queries) ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error) {
@@ -1875,6 +2094,9 @@ func (q *Queries) ListWorksheetPassagesByCourse(ctx context.Context, courseID in
 			&i.StoryID,
 			&i.Lines,
 			&i.LanguageCode,
+			&i.Numbering,
+			&i.ShowVowels,
+			&i.ShowCantillation,
 		); err != nil {
 			return nil, err
 		}
@@ -1887,7 +2109,8 @@ func (q *Queries) ListWorksheetPassagesByCourse(ctx context.Context, courseID in
 }
 
 const listWorksheetPassagesForWorksheet = `-- name: ListWorksheetPassagesForWorksheet :many
-SELECT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code
+SELECT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code,
+       p.numbering, p.show_vowels, p.show_cantillation
 FROM worksheet_passages p
 WHERE p.passage_id IN (
     SELECT i.passage_id FROM worksheet_items i
@@ -1912,6 +2135,9 @@ func (q *Queries) ListWorksheetPassagesForWorksheet(ctx context.Context, workshe
 			&i.StoryID,
 			&i.Lines,
 			&i.LanguageCode,
+			&i.Numbering,
+			&i.ShowVowels,
+			&i.ShowCantillation,
 		); err != nil {
 			return nil, err
 		}
@@ -2251,6 +2477,53 @@ func (q *Queries) ListWorksheetSectionDatesForSections(ctx context.Context, arg 
 	return items, nil
 }
 
+const listWorksheetStoryLinks = `-- name: ListWorksheetStoryLinks :many
+SELECT worksheet_id, code, week, part, title, language_code, story_id, version
+FROM worksheets
+WHERE course_id = $1
+ORDER BY week, part, worksheet_id
+`
+
+type ListWorksheetStoryLinksRow struct {
+	WorksheetID  int32       `json:"worksheet_id"`
+	Code         string      `json:"code"`
+	Week         int32       `json:"week"`
+	Part         int32       `json:"part"`
+	Title        pgtype.Text `json:"title"`
+	LanguageCode string      `json:"language_code"`
+	StoryID      pgtype.Int4 `json:"story_id"`
+	Version      int32       `json:"version"`
+}
+
+func (q *Queries) ListWorksheetStoryLinks(ctx context.Context, courseID int32) ([]ListWorksheetStoryLinksRow, error) {
+	rows, err := q.db.Query(ctx, listWorksheetStoryLinks, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorksheetStoryLinksRow{}
+	for rows.Next() {
+		var i ListWorksheetStoryLinksRow
+		if err := rows.Scan(
+			&i.WorksheetID,
+			&i.Code,
+			&i.Week,
+			&i.Part,
+			&i.Title,
+			&i.LanguageCode,
+			&i.StoryID,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetTemplatesByCourse = `-- name: ListWorksheetTemplatesByCourse :many
 SELECT template_id, course_id, kind, name, body FROM worksheet_templates
 WHERE course_id = $1
@@ -2384,6 +2657,52 @@ type SetActiveWorksheetGradingPromptParams struct {
 func (q *Queries) SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetActiveWorksheetGradingPromptParams) error {
 	_, err := q.db.Exec(ctx, setActiveWorksheetGradingPrompt, arg.PromptID, arg.ActivatedBy)
 	return err
+}
+
+const setWorksheetStory = `-- name: SetWorksheetStory :one
+UPDATE worksheets
+SET story_id = $4, version = version + 1, updated_at = now()
+WHERE worksheet_id = $1 AND course_id = $2 AND version = $3
+RETURNING worksheet_id, code, week, part, title, language_code, story_id, version
+`
+
+type SetWorksheetStoryParams struct {
+	WorksheetID int32       `json:"worksheet_id"`
+	CourseID    int32       `json:"course_id"`
+	Version     int32       `json:"version"`
+	StoryID     pgtype.Int4 `json:"story_id"`
+}
+
+type SetWorksheetStoryRow struct {
+	WorksheetID  int32       `json:"worksheet_id"`
+	Code         string      `json:"code"`
+	Week         int32       `json:"week"`
+	Part         int32       `json:"part"`
+	Title        pgtype.Text `json:"title"`
+	LanguageCode string      `json:"language_code"`
+	StoryID      pgtype.Int4 `json:"story_id"`
+	Version      int32       `json:"version"`
+}
+
+func (q *Queries) SetWorksheetStory(ctx context.Context, arg SetWorksheetStoryParams) (SetWorksheetStoryRow, error) {
+	row := q.db.QueryRow(ctx, setWorksheetStory,
+		arg.WorksheetID,
+		arg.CourseID,
+		arg.Version,
+		arg.StoryID,
+	)
+	var i SetWorksheetStoryRow
+	err := row.Scan(
+		&i.WorksheetID,
+		&i.Code,
+		&i.Week,
+		&i.Part,
+		&i.Title,
+		&i.LanguageCode,
+		&i.StoryID,
+		&i.Version,
+	)
+	return i, err
 }
 
 const softDeleteWorksheetItem = `-- name: SoftDeleteWorksheetItem :execrows
@@ -2577,6 +2896,44 @@ func (q *Queries) UpdateWorksheetItem(ctx context.Context, arg UpdateWorksheetIt
 	return i, err
 }
 
+const updateWorksheetLegend = `-- name: UpdateWorksheetLegend :one
+UPDATE worksheet_legend
+SET name = $2, kind = $3, label = $4, media_id = $5, position = $6
+WHERE legend_id = $1
+RETURNING legend_id, course_id, name, kind, label, media_id, position
+`
+
+type UpdateWorksheetLegendParams struct {
+	LegendID int32       `json:"legend_id"`
+	Name     string      `json:"name"`
+	Kind     string      `json:"kind"`
+	Label    string      `json:"label"`
+	MediaID  pgtype.Int4 `json:"media_id"`
+	Position int32       `json:"position"`
+}
+
+func (q *Queries) UpdateWorksheetLegend(ctx context.Context, arg UpdateWorksheetLegendParams) (WorksheetLegend, error) {
+	row := q.db.QueryRow(ctx, updateWorksheetLegend,
+		arg.LegendID,
+		arg.Name,
+		arg.Kind,
+		arg.Label,
+		arg.MediaID,
+		arg.Position,
+	)
+	var i WorksheetLegend
+	err := row.Scan(
+		&i.LegendID,
+		&i.CourseID,
+		&i.Name,
+		&i.Kind,
+		&i.Label,
+		&i.MediaID,
+		&i.Position,
+	)
+	return i, err
+}
+
 const updateWorksheetMedia = `-- name: UpdateWorksheetMedia :one
 UPDATE worksheet_media
 SET name = $2, kind = $3, url = $4, bucket = $5, file_path = $6, story_id = $7
@@ -2620,17 +2977,21 @@ func (q *Queries) UpdateWorksheetMedia(ctx context.Context, arg UpdateWorksheetM
 
 const updateWorksheetPassage = `-- name: UpdateWorksheetPassage :one
 UPDATE worksheet_passages
-SET name = $2, story_id = $3, lines = CAST($5::text AS jsonb), language_code = $4
+SET name = $2, story_id = $3, lines = CAST($8::text AS jsonb),
+    language_code = $4, numbering = $5, show_vowels = $6, show_cantillation = $7
 WHERE passage_id = $1
-RETURNING passage_id, course_id, name, story_id, lines, language_code
+RETURNING passage_id, course_id, name, story_id, lines, language_code, numbering, show_vowels, show_cantillation
 `
 
 type UpdateWorksheetPassageParams struct {
-	PassageID    int32       `json:"passage_id"`
-	Name         string      `json:"name"`
-	StoryID      pgtype.Int4 `json:"story_id"`
-	LanguageCode string      `json:"language_code"`
-	Lines        pgtype.Text `json:"lines"`
+	PassageID        int32       `json:"passage_id"`
+	Name             string      `json:"name"`
+	StoryID          pgtype.Int4 `json:"story_id"`
+	LanguageCode     string      `json:"language_code"`
+	Numbering        string      `json:"numbering"`
+	ShowVowels       bool        `json:"show_vowels"`
+	ShowCantillation bool        `json:"show_cantillation"`
+	Lines            pgtype.Text `json:"lines"`
 }
 
 func (q *Queries) UpdateWorksheetPassage(ctx context.Context, arg UpdateWorksheetPassageParams) (WorksheetPassage, error) {
@@ -2639,6 +3000,9 @@ func (q *Queries) UpdateWorksheetPassage(ctx context.Context, arg UpdateWorkshee
 		arg.Name,
 		arg.StoryID,
 		arg.LanguageCode,
+		arg.Numbering,
+		arg.ShowVowels,
+		arg.ShowCantillation,
 		arg.Lines,
 	)
 	var i WorksheetPassage
@@ -2649,6 +3013,9 @@ func (q *Queries) UpdateWorksheetPassage(ctx context.Context, arg UpdateWorkshee
 		&i.StoryID,
 		&i.Lines,
 		&i.LanguageCode,
+		&i.Numbering,
+		&i.ShowVowels,
+		&i.ShowCantillation,
 	)
 	return i, err
 }
@@ -3043,4 +3410,30 @@ func (q *Queries) WorksheetHasAnswers(ctx context.Context, worksheetID int32) (p
 	var has_answers pgtype.Bool
 	err := row.Scan(&has_answers)
 	return has_answers, err
+}
+
+const worksheetStoryInCourse = `-- name: WorksheetStoryInCourse :one
+SELECT EXISTS (
+    SELECT 1 FROM stories s
+    WHERE s.story_id = $2
+      AND (
+          s.course_id = $1
+          OR EXISTS (
+              SELECT 1 FROM course_stories cs
+              WHERE cs.course_id = $1 AND cs.story_id = s.story_id
+          )
+      )
+) AS in_course
+`
+
+type WorksheetStoryInCourseParams struct {
+	CourseID pgtype.Int4 `json:"course_id"`
+	StoryID  int32       `json:"story_id"`
+}
+
+func (q *Queries) WorksheetStoryInCourse(ctx context.Context, arg WorksheetStoryInCourseParams) (bool, error) {
+	row := q.db.QueryRow(ctx, worksheetStoryInCourse, arg.CourseID, arg.StoryID)
+	var in_course bool
+	err := row.Scan(&in_course)
+	return in_course, err
 }

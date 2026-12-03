@@ -36,6 +36,7 @@ const (
 )
 
 // Media is one course library entry: an upload, a link, or a Glossias story.
+// Missing is true when the row has no URL, no story, and no stored file.
 type Media struct {
 	ID       int    `json:"id"`
 	CourseID int    `json:"courseId"`
@@ -45,16 +46,90 @@ type Media struct {
 	Bucket   string `json:"bucket,omitempty"`
 	FilePath string `json:"filePath,omitempty"`
 	StoryID  *int   `json:"storyId,omitempty"`
+	Missing  bool   `json:"missing"`
+}
+
+const (
+	NumberingDigit   = "digit"
+	NumberingHebrew  = "hebrew"
+	LegendCharacter  = "character"
+	LegendSymbol     = "symbol"
+	LegendPersonCue  = "person_cue"
+	BucketImages     = "images"
+	BucketAudioFiles = "audio-files"
+)
+
+// PassageLine is one numbered line after a passage is split.
+// Tokens are the words a select item can target, 0-based in the slice.
+type PassageLine struct {
+	Label  string   `json:"label"`
+	Text   string   `json:"text"`
+	Tokens []string `json:"tokens"`
 }
 
 // Passage is text a select item (or a worksheet) shows on screen.
+// Lines keep full pointing. Numbering and the show flags are display options.
 type Passage struct {
-	ID           int             `json:"id"`
-	CourseID     int             `json:"courseId"`
-	Name         string          `json:"name"`
-	StoryID      *int            `json:"storyId,omitempty"`
-	Lines        json.RawMessage `json:"lines,omitempty"`
-	LanguageCode string          `json:"languageCode"`
+	ID               int             `json:"id"`
+	CourseID         int             `json:"courseId"`
+	Name             string          `json:"name"`
+	StoryID          *int            `json:"storyId,omitempty"`
+	Lines            json.RawMessage `json:"lines,omitempty"`
+	LanguageCode     string          `json:"languageCode"`
+	Numbering        string          `json:"numbering"`
+	ShowVowels       bool            `json:"showVowels"`
+	ShowCantillation bool            `json:"showCantillation"`
+}
+
+// LegendEntry is a character, picture symbol, or person cue defined once per course.
+type LegendEntry struct {
+	ID       int    `json:"id"`
+	CourseID int    `json:"courseId"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"`
+	Label    string `json:"label"`
+	MediaID  *int   `json:"mediaId,omitempty"`
+	Position int    `json:"position"`
+}
+
+// StoryLink is a worksheet's optional Glossias story.
+type StoryLink struct {
+	ID           int    `json:"id"`
+	Code         string `json:"code"`
+	Week         int    `json:"week"`
+	Part         int    `json:"part"`
+	Title        string `json:"title,omitempty"`
+	LanguageCode string `json:"languageCode"`
+	StoryID      *int   `json:"storyId,omitempty"`
+	Version      int    `json:"version"`
+}
+
+// CourseStory is a story the course owns or has linked, for the library pickers.
+type CourseStory struct {
+	ID    int    `json:"id"`
+	Week  int    `json:"week"`
+	Day   string `json:"day"`
+	Title string `json:"title"`
+}
+
+// Library is one course's shared media, passages, legend, and story links.
+type Library struct {
+	Media      []Media       `json:"media"`
+	Missing    []Media       `json:"missing"`
+	Passages   []Passage     `json:"passages"`
+	Legend     []LegendEntry `json:"legend"`
+	Worksheets []StoryLink   `json:"worksheets"`
+	Stories    []CourseStory `json:"stories"`
+}
+
+// MediaMatch is how one dropped file lines up with the library.
+// Status is matched, filled, unmatched, or ambiguous.
+type MediaMatch struct {
+	FileName string `json:"fileName"`
+	MediaID  int    `json:"mediaId,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Status   string `json:"status"`
 }
 
 // Worksheet is one numbered unit owned by a course, for example "7.1".

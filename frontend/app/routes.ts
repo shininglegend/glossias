@@ -39,6 +39,7 @@ export default [
   ),
   route("admin/stories/:id/produce", "routes/admin.stories.$id.produce.tsx"),
   route("admin/stories/:id/recall", "routes/admin.stories.$id.recall.tsx"),
+  route("admin/worksheets/library", "routes/admin.worksheets.library.tsx"),
   route("admin/users", "routes/admin.users.tsx"),
   route("admin/system", "routes/admin.system.tsx"),
 ] satisfies RouteConfig;

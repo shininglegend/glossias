@@ -88,6 +88,7 @@ type Querier interface {
 	CreateWorksheetChart(ctx context.Context, arg CreateWorksheetChartParams) (WorksheetChart, error)
 	CreateWorksheetEvent(ctx context.Context, arg CreateWorksheetEventParams) (WorksheetEvent, error)
 	CreateWorksheetItem(ctx context.Context, arg CreateWorksheetItemParams) (WorksheetItem, error)
+	CreateWorksheetLegend(ctx context.Context, arg CreateWorksheetLegendParams) (WorksheetLegend, error)
 	// Worksheet module queries. JSON is bound as text and cast, because the pool
 	// runs the simple protocol, under which pgx sends []byte as bytea and jsonb
 	// rejects it.
@@ -162,6 +163,7 @@ type Querier interface {
 	DeleteWorksheet(ctx context.Context, worksheetID int32) error
 	DeleteWorksheetAIVerdictsByItem(ctx context.Context, itemID int32) error
 	DeleteWorksheetChart(ctx context.Context, chartID int32) error
+	DeleteWorksheetLegend(ctx context.Context, legendID int32) error
 	DeleteWorksheetMedia(ctx context.Context, mediaID int32) error
 	DeleteWorksheetPassage(ctx context.Context, passageID int32) error
 	DeleteWorksheetSectionDates(ctx context.Context, arg DeleteWorksheetSectionDatesParams) error
@@ -387,6 +389,7 @@ type Querier interface {
 	GetWorksheetGradingPrompt(ctx context.Context, id int32) (WorksheetGradingPrompt, error)
 	GetWorksheetGradingPromptByText(ctx context.Context, promptText string) (WorksheetGradingPrompt, error)
 	GetWorksheetItem(ctx context.Context, itemID int32) (WorksheetItem, error)
+	GetWorksheetLegend(ctx context.Context, legendID int32) (WorksheetLegend, error)
 	GetWorksheetMedia(ctx context.Context, mediaID int32) (WorksheetMedium, error)
 	GetWorksheetPassage(ctx context.Context, passageID int32) (WorksheetPassage, error)
 	GetWorksheetResponse(ctx context.Context, arg GetWorksheetResponseParams) (WorksheetResponse, error)
@@ -422,6 +425,7 @@ type Querier interface {
 	InsertWorksheetEvents(ctx context.Context, arg InsertWorksheetEventsParams) error
 	InsertWorksheetGradingLog(ctx context.Context, arg InsertWorksheetGradingLogParams) (WorksheetGradingLog, error)
 	InsertWorksheetGradingPrompt(ctx context.Context, arg InsertWorksheetGradingPromptParams) (WorksheetGradingPrompt, error)
+	InsertWorksheetLegendDefaults(ctx context.Context, arg InsertWorksheetLegendDefaultsParams) ([]WorksheetLegend, error)
 	IsUserAdminOfLinkedStory(ctx context.Context, arg IsUserAdminOfLinkedStoryParams) (bool, error)
 	IsUserEnrolledInCourse(ctx context.Context, arg IsUserEnrolledInCourseParams) (bool, error)
 	ItemHasResponses(ctx context.Context, itemID int32) (bool, error)
@@ -454,12 +458,15 @@ type Querier interface {
 	ListWorksheetChartCells(ctx context.Context, arg ListWorksheetChartCellsParams) ([]WorksheetChartCell, error)
 	ListWorksheetChartsByCourse(ctx context.Context, courseID int32) ([]WorksheetChart, error)
 	ListWorksheetChartsForStudent(ctx context.Context, courseID int32) ([]ListWorksheetChartsForStudentRow, error)
+	// Stories a course owns or has linked, for the library pickers.
+	ListWorksheetCourseStories(ctx context.Context, courseID pgtype.Int4) ([]ListWorksheetCourseStoriesRow, error)
 	ListWorksheetEvents(ctx context.Context, arg ListWorksheetEventsParams) ([]WorksheetEvent, error)
 	ListWorksheetGradingLogByItem(ctx context.Context, arg ListWorksheetGradingLogByItemParams) ([]WorksheetGradingLog, error)
 	ListWorksheetGradingPrompts(ctx context.Context) ([]WorksheetGradingPrompt, error)
 	ListWorksheetItemAnswerKeys(ctx context.Context, arg ListWorksheetItemAnswerKeysParams) ([]ListWorksheetItemAnswerKeysRow, error)
 	ListWorksheetItems(ctx context.Context, worksheetID int32) ([]WorksheetItem, error)
 	ListWorksheetItemsForStudent(ctx context.Context, worksheetID int32) ([]ListWorksheetItemsForStudentRow, error)
+	ListWorksheetLegendByCourse(ctx context.Context, courseID int32) ([]WorksheetLegend, error)
 	ListWorksheetMediaByCourse(ctx context.Context, courseID int32) ([]WorksheetMedium, error)
 	ListWorksheetPassagesByCourse(ctx context.Context, courseID int32) ([]WorksheetPassage, error)
 	ListWorksheetPassagesForWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetPassage, error)
@@ -472,6 +479,7 @@ type Querier interface {
 	ListWorksheetScoresForUserInCourse(ctx context.Context, arg ListWorksheetScoresForUserInCourseParams) ([]WorksheetScore, error)
 	ListWorksheetSectionDates(ctx context.Context, worksheetID int32) ([]WorksheetSectionDate, error)
 	ListWorksheetSectionDatesForSections(ctx context.Context, arg ListWorksheetSectionDatesForSectionsParams) ([]WorksheetSectionDate, error)
+	ListWorksheetStoryLinks(ctx context.Context, courseID int32) ([]ListWorksheetStoryLinksRow, error)
 	ListWorksheetTemplatesByCourse(ctx context.Context, courseID int32) ([]WorksheetTemplate, error)
 	ListWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
 	LockWorksheet(ctx context.Context, worksheetID int32) (int32, error)
@@ -517,6 +525,7 @@ type Querier interface {
 	SetActiveProduceGradingPrompt(ctx context.Context, arg SetActiveProduceGradingPromptParams) error
 	SetActiveWorksheetGradingPrompt(ctx context.Context, arg SetActiveWorksheetGradingPromptParams) error
 	SetUserStripeCustomerID(ctx context.Context, arg SetUserStripeCustomerIDParams) error
+	SetWorksheetStory(ctx context.Context, arg SetWorksheetStoryParams) (SetWorksheetStoryRow, error)
 	SettleStoryAttemptsAfter(ctx context.Context, arg SettleStoryAttemptsAfterParams) error
 	SoftDeleteWorksheetItem(ctx context.Context, itemID int32) (int64, error)
 	// StartProduceAttempt records when the student began a segment. A second call
@@ -550,6 +559,7 @@ type Querier interface {
 	UpdateWorksheet(ctx context.Context, arg UpdateWorksheetParams) (Worksheet, error)
 	UpdateWorksheetChart(ctx context.Context, arg UpdateWorksheetChartParams) (WorksheetChart, error)
 	UpdateWorksheetItem(ctx context.Context, arg UpdateWorksheetItemParams) (WorksheetItem, error)
+	UpdateWorksheetLegend(ctx context.Context, arg UpdateWorksheetLegendParams) (WorksheetLegend, error)
 	UpdateWorksheetMedia(ctx context.Context, arg UpdateWorksheetMediaParams) (WorksheetMedium, error)
 	UpdateWorksheetPassage(ctx context.Context, arg UpdateWorksheetPassageParams) (WorksheetPassage, error)
 	UpdateWorksheetTemplate(ctx context.Context, arg UpdateWorksheetTemplateParams) (WorksheetTemplate, error)
@@ -574,6 +584,7 @@ type Querier interface {
 	UpsertWorksheetScore(ctx context.Context, arg UpsertWorksheetScoreParams) (WorksheetScore, error)
 	UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWorksheetSectionDatesParams) (WorksheetSectionDate, error)
 	WorksheetHasAnswers(ctx context.Context, worksheetID int32) (pgtype.Bool, error)
+	WorksheetStoryInCourse(ctx context.Context, arg WorksheetStoryInCourseParams) (bool, error)
 }
 
 var _ Querier = (*Queries)(nil)

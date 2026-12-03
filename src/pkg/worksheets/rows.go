@@ -7,7 +7,7 @@ import (
 )
 
 func toMedia(row db.WorksheetMedium) Media {
-	return Media{
+	m := Media{
 		ID:       int(row.MediaID),
 		CourseID: int(row.CourseID),
 		Name:     row.Name,
@@ -17,16 +17,28 @@ func toMedia(row db.WorksheetMedium) Media {
 		FilePath: textOf(row.FilePath),
 		StoryID:  intPtr(row.StoryID),
 	}
+	m.Missing = mediaMissing(m)
+	return m
+}
+
+func mediaMissing(m Media) bool {
+	if m.URL != "" || m.StoryID != nil {
+		return false
+	}
+	return m.Bucket == "" || m.FilePath == ""
 }
 
 func toPassage(row db.WorksheetPassage) Passage {
 	return Passage{
-		ID:           int(row.PassageID),
-		CourseID:     int(row.CourseID),
-		Name:         row.Name,
-		StoryID:      intPtr(row.StoryID),
-		Lines:        rawMessage(row.Lines),
-		LanguageCode: row.LanguageCode,
+		ID:               int(row.PassageID),
+		CourseID:         int(row.CourseID),
+		Name:             row.Name,
+		StoryID:          intPtr(row.StoryID),
+		Lines:            rawMessage(row.Lines),
+		LanguageCode:     row.LanguageCode,
+		Numbering:        row.Numbering,
+		ShowVowels:       row.ShowVowels,
+		ShowCantillation: row.ShowCantillation,
 	}
 }
 

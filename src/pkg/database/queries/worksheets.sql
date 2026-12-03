@@ -23,8 +23,11 @@ RETURNING *;
 DELETE FROM worksheet_media WHERE media_id = $1;
 
 -- name: CreateWorksheetPassage :one
-INSERT INTO worksheet_passages (course_id, name, story_id, lines, language_code)
-VALUES ($1, $2, $3, CAST(sqlc.narg(lines)::text AS jsonb), $4)
+INSERT INTO worksheet_passages (
+    course_id, name, story_id, lines, language_code, numbering, show_vowels, show_cantillation
+) VALUES (
+    $1, $2, $3, CAST(sqlc.narg(lines)::text AS jsonb), $4, $5, $6, $7
+)
 RETURNING *;
 
 -- name: GetWorksheetPassage :one
@@ -34,7 +37,8 @@ SELECT * FROM worksheet_passages WHERE passage_id = $1;
 SELECT * FROM worksheet_passages WHERE course_id = $1 ORDER BY name, passage_id;
 
 -- name: ListWorksheetPassagesForWorksheet :many
-SELECT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code
+SELECT p.passage_id, p.course_id, p.name, p.story_id, p.lines, p.language_code,
+       p.numbering, p.show_vowels, p.show_cantillation
 FROM worksheet_passages p
 WHERE p.passage_id IN (
     SELECT i.passage_id FROM worksheet_items i
@@ -44,7 +48,8 @@ ORDER BY p.passage_id;
 
 -- name: UpdateWorksheetPassage :one
 UPDATE worksheet_passages
-SET name = $2, story_id = $3, lines = CAST(sqlc.narg(lines)::text AS jsonb), language_code = $4
+SET name = $2, story_id = $3, lines = CAST(sqlc.narg(lines)::text AS jsonb),
+    language_code = $4, numbering = $5, show_vowels = $6, show_cantillation = $7
 WHERE passage_id = $1
 RETURNING *;
 
@@ -612,3 +617,79 @@ FROM (
            unnest(@events::text[]) AS event,
            unnest(@values::text[]) AS value
 ) AS e;
+
+-- Stories a course owns or has linked, for the library pickers.
+-- name: ListWorksheetCourseStories :many
+SELECT s.story_id, s.week_number, s.day_letter, COALESCE(en.title, '') AS title
+FROM stories s
+LEFT JOIN story_titles en ON en.story_id = s.story_id AND en.language_code = 'en'
+WHERE s.course_id = sqlc.arg(course_id)
+   OR EXISTS (
+       SELECT 1 FROM course_stories cs
+       WHERE cs.course_id = sqlc.arg(course_id) AND cs.story_id = s.story_id
+   )
+ORDER BY s.week_number, s.day_letter, s.story_id;
+
+-- name: WorksheetStoryInCourse :one
+SELECT EXISTS (
+    SELECT 1 FROM stories s
+    WHERE s.story_id = $2
+      AND (
+          s.course_id = $1
+          OR EXISTS (
+              SELECT 1 FROM course_stories cs
+              WHERE cs.course_id = $1 AND cs.story_id = s.story_id
+          )
+      )
+) AS in_course;
+
+-- name: ListWorksheetStoryLinks :many
+SELECT worksheet_id, code, week, part, title, language_code, story_id, version
+FROM worksheets
+WHERE course_id = $1
+ORDER BY week, part, worksheet_id;
+
+-- name: SetWorksheetStory :one
+UPDATE worksheets
+SET story_id = $4, version = version + 1, updated_at = now()
+WHERE worksheet_id = $1 AND course_id = $2 AND version = $3
+RETURNING worksheet_id, code, week, part, title, language_code, story_id, version;
+
+-- name: CreateWorksheetLegend :one
+INSERT INTO worksheet_legend (course_id, name, kind, label, media_id, position)
+VALUES (
+    $1, $2, $3, $4, $5,
+    COALESCE(
+        sqlc.narg(position)::int,
+        (SELECT COALESCE(MAX(position), -1) + 1 FROM worksheet_legend WHERE course_id = $1)
+    )
+)
+RETURNING *;
+
+-- name: GetWorksheetLegend :one
+SELECT * FROM worksheet_legend WHERE legend_id = $1;
+
+-- name: ListWorksheetLegendByCourse :many
+SELECT * FROM worksheet_legend WHERE course_id = $1 ORDER BY position, legend_id;
+
+-- name: UpdateWorksheetLegend :one
+UPDATE worksheet_legend
+SET name = $2, kind = $3, label = $4, media_id = $5, position = $6
+WHERE legend_id = $1
+RETURNING *;
+
+-- name: DeleteWorksheetLegend :exec
+DELETE FROM worksheet_legend WHERE legend_id = $1;
+
+-- name: InsertWorksheetLegendDefaults :many
+INSERT INTO worksheet_legend (course_id, name, kind, label, position)
+SELECT @course_id::int, src.name, src.kind, src.label, src.pos
+FROM (
+    SELECT generate_subscripts(@names::text[], 1) AS ord,
+           unnest(@names::text[]) AS name,
+           unnest(@kinds::text[]) AS kind,
+           unnest(@labels::text[]) AS label,
+           unnest(@positions::int[]) AS pos
+) AS src
+ON CONFLICT (course_id, name) DO NOTHING
+RETURNING *;

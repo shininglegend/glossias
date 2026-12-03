@@ -28,6 +28,7 @@ export default function NavBar() {
           <NavItem to="/" end>
             Home
           </NavItem>
+          <NavItem to="/worksheets">Worksheets</NavItem>
           {isUserAdminOfCourses(userInfo) && (
             <NavItem to="/admin">Admin</NavItem>
           )}

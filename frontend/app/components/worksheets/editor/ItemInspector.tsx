@@ -12,7 +12,9 @@ import {
   stringList,
   textDoc,
 } from "~/lib/worksheets/itemForms";
+import { asDoc, type RichDoc } from "~/lib/worksheets/student/richText";
 import { useWorksheetEditorApi } from "~/services/worksheetEditorApi";
+import { RichTextEditor } from "./RichTextEditor";
 
 const gradingModes = [
   "auto",
@@ -72,14 +74,8 @@ export function ItemInspector({
   function setKey(patch: Record<string, unknown>) {
     onChange({ answerKey: { ...key, ...patch } });
   }
-  function setPrompt(text: string) {
-    const promptLang = config.language === "target" ? sheet.languageCode : lang;
-    setConfig({
-      prompt: textDoc(
-        text,
-        promptLang === "he" || promptLang === "grc" ? promptLang : "en",
-      ),
-    });
+  function setPrompt(doc: RichDoc) {
+    setConfig({ prompt: doc });
   }
 
   async function tryAnswer() {
@@ -139,7 +135,12 @@ export function ItemInspector({
         </select>
       </div>
 
-      <PromptField item={item} onPrompt={setPrompt} onConfig={setConfig} />
+      <PromptField
+        item={item}
+        languageCode={sheet.languageCode}
+        onPrompt={setPrompt}
+        onConfig={setConfig}
+      />
       <TypeFields item={item} onConfig={setConfig} onKey={setKey} />
 
       {item.type === "response" && (
@@ -283,21 +284,23 @@ export function ItemInspector({
 
 function PromptField({
   item,
+  languageCode,
   onPrompt,
   onConfig,
 }: {
   item: EditorItem;
-  onPrompt: (text: string) => void;
+  languageCode: string;
+  onPrompt: (doc: RichDoc) => void;
   onConfig: (patch: Record<string, unknown>) => void;
 }) {
   if (item.type === "task" || item.type === "match") return null;
   return (
     <div>
-      <Label htmlFor="item-prompt">Prompt</Label>
-      <Input
-        id="item-prompt"
-        value={docText(item.config.prompt)}
-        onChange={(event) => onPrompt(event.target.value)}
+      <Label>Prompt</Label>
+      <RichTextEditor
+        value={asDoc(item.config.prompt)}
+        onChange={onPrompt}
+        languageCode={languageCode}
       />
       {item.type === "response" && (
         <div className="mt-2 grid grid-cols-2 gap-2">

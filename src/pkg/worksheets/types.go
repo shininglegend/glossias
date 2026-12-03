@@ -183,6 +183,9 @@ type Item struct {
 	// WorksheetVersion is the worksheet version the editor read. Item writes
 	// bump it; a stale value returns ErrConflict. It is not stored on the item.
 	WorksheetVersion int `json:"worksheetVersion,omitempty"`
+	// ConfirmPointLoss lets a key change lower points already awarded.
+	// Without it, UpdateItem refuses a regrade that would take points away.
+	ConfirmPointLoss bool `json:"confirmPointLoss,omitempty"`
 }
 
 // StudentItem is one live item as a student reads it. AnswerKey is set only

@@ -129,6 +129,7 @@ func UpdateItem(ctx context.Context, in Item) (Item, error) {
 		in.SchemaVersion, _ = registry.SchemaVersion(in.Type)
 	}
 	var saved Item
+	var jobs []aiJob
 	err := models.WithTransaction(ctx, func(txCtx context.Context) error {
 		existing, err := GetItem(txCtx, in.ID)
 		if err != nil {
@@ -205,10 +206,21 @@ func UpdateItem(ctx context.Context, in Item) (Item, error) {
 			return dbErr(err)
 		}
 		saved, err = toItem(row)
+		if err != nil {
+			return err
+		}
+		if !sameJSON(existing.AnswerKey, in.AnswerKey) {
+			// The new key is already stored in this transaction. A refusal
+			// rolls the save back, so points and the key stay in step.
+			_, jobs, err = regradeItem(txCtx, saved, sheet, in.ConfirmPointLoss, nil, "")
+		}
 		return err
 	})
 	if err != nil {
 		return Item{}, err
+	}
+	if svc := currentAIGrading(); svc != nil && len(jobs) > 0 {
+		svc.Enqueue(jobs)
 	}
 	return saved, nil
 }

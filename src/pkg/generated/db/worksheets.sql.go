@@ -1493,12 +1493,96 @@ func (q *Queries) ListWorksheetChartCells(ctx context.Context, arg ListWorksheet
 	return items, nil
 }
 
+const listWorksheetChartCellsForCharts = `-- name: ListWorksheetChartCellsForCharts :many
+SELECT user_id, chart_id, row_key, col_key, value, correct, updated_at
+FROM worksheet_chart_cells
+WHERE user_id = $1
+  AND chart_id = ANY($2::int[])
+ORDER BY chart_id, row_key, col_key
+`
+
+type ListWorksheetChartCellsForChartsParams struct {
+	UserID   string  `json:"user_id"`
+	ChartIds []int32 `json:"chart_ids"`
+}
+
+func (q *Queries) ListWorksheetChartCellsForCharts(ctx context.Context, arg ListWorksheetChartCellsForChartsParams) ([]WorksheetChartCell, error) {
+	rows, err := q.db.Query(ctx, listWorksheetChartCellsForCharts, arg.UserID, arg.ChartIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetChartCell{}
+	for rows.Next() {
+		var i WorksheetChartCell
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ChartID,
+			&i.RowKey,
+			&i.ColKey,
+			&i.Value,
+			&i.Correct,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetChartsByCourse = `-- name: ListWorksheetChartsByCourse :many
 SELECT chart_id, course_id, chart_key, definition, answer_key FROM worksheet_charts WHERE course_id = $1 ORDER BY chart_key, chart_id
 `
 
 func (q *Queries) ListWorksheetChartsByCourse(ctx context.Context, courseID int32) ([]WorksheetChart, error) {
 	rows, err := q.db.Query(ctx, listWorksheetChartsByCourse, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetChart{}
+	for rows.Next() {
+		var i WorksheetChart
+		if err := rows.Scan(
+			&i.ChartID,
+			&i.CourseID,
+			&i.ChartKey,
+			&i.Definition,
+			&i.AnswerKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorksheetChartsForGrading = `-- name: ListWorksheetChartsForGrading :many
+SELECT chart_id, course_id, chart_key, definition, answer_key
+FROM worksheet_charts
+WHERE course_id = $1
+  AND (
+    chart_key = ANY($2::text[])
+    OR chart_id = ANY($3::int[])
+  )
+ORDER BY chart_key, chart_id
+`
+
+type ListWorksheetChartsForGradingParams struct {
+	CourseID  int32    `json:"course_id"`
+	ChartKeys []string `json:"chart_keys"`
+	ChartIds  []int32  `json:"chart_ids"`
+}
+
+func (q *Queries) ListWorksheetChartsForGrading(ctx context.Context, arg ListWorksheetChartsForGradingParams) ([]WorksheetChart, error) {
+	rows, err := q.db.Query(ctx, listWorksheetChartsForGrading, arg.CourseID, arg.ChartKeys, arg.ChartIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1545,6 +1629,55 @@ func (q *Queries) ListWorksheetChartsForStudent(ctx context.Context, courseID in
 	items := []ListWorksheetChartsForStudentRow{}
 	for rows.Next() {
 		var i ListWorksheetChartsForStudentRow
+		if err := rows.Scan(
+			&i.ChartID,
+			&i.CourseID,
+			&i.ChartKey,
+			&i.Definition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWorksheetChartsForStudentByRef = `-- name: ListWorksheetChartsForStudentByRef :many
+SELECT chart_id, course_id, chart_key, definition
+FROM worksheet_charts
+WHERE course_id = $1
+  AND (
+    chart_key = ANY($2::text[])
+    OR chart_id = ANY($3::int[])
+  )
+ORDER BY chart_key, chart_id
+`
+
+type ListWorksheetChartsForStudentByRefParams struct {
+	CourseID  int32    `json:"course_id"`
+	ChartKeys []string `json:"chart_keys"`
+	ChartIds  []int32  `json:"chart_ids"`
+}
+
+type ListWorksheetChartsForStudentByRefRow struct {
+	ChartID    int32  `json:"chart_id"`
+	CourseID   int32  `json:"course_id"`
+	ChartKey   string `json:"chart_key"`
+	Definition []byte `json:"definition"`
+}
+
+func (q *Queries) ListWorksheetChartsForStudentByRef(ctx context.Context, arg ListWorksheetChartsForStudentByRefParams) ([]ListWorksheetChartsForStudentByRefRow, error) {
+	rows, err := q.db.Query(ctx, listWorksheetChartsForStudentByRef, arg.CourseID, arg.ChartKeys, arg.ChartIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWorksheetChartsForStudentByRefRow{}
+	for rows.Next() {
+		var i ListWorksheetChartsForStudentByRefRow
 		if err := rows.Scan(
 			&i.ChartID,
 			&i.CourseID,
@@ -2801,6 +2934,68 @@ func (q *Queries) UpsertWorksheetChartCells(ctx context.Context, arg UpsertWorks
 	rows, err := q.db.Query(ctx, upsertWorksheetChartCells,
 		arg.UserID,
 		arg.ChartID,
+		arg.RowKeys,
+		arg.ColKeys,
+		arg.Values,
+		arg.Corrects,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetChartCell{}
+	for rows.Next() {
+		var i WorksheetChartCell
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ChartID,
+			&i.RowKey,
+			&i.ColKey,
+			&i.Value,
+			&i.Correct,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertWorksheetChartCellsBatch = `-- name: UpsertWorksheetChartCellsBatch :many
+INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
+SELECT $1, p.chart_id, p.row_key, p.col_key, p.value,
+       CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
+FROM (
+    SELECT unnest($2::int[]) AS chart_id,
+           unnest($3::text[]) AS row_key,
+           unnest($4::text[]) AS col_key,
+           unnest($5::text[]) AS value,
+           unnest($6::text[]) AS correct
+) AS p
+ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
+    value = EXCLUDED.value,
+    correct = EXCLUDED.correct,
+    updated_at = now()
+RETURNING user_id, chart_id, row_key, col_key, value, correct, updated_at
+`
+
+type UpsertWorksheetChartCellsBatchParams struct {
+	UserID   string   `json:"user_id"`
+	ChartIds []int32  `json:"chart_ids"`
+	RowKeys  []string `json:"row_keys"`
+	ColKeys  []string `json:"col_keys"`
+	Values   []string `json:"values"`
+	Corrects []string `json:"corrects"`
+}
+
+func (q *Queries) UpsertWorksheetChartCellsBatch(ctx context.Context, arg UpsertWorksheetChartCellsBatchParams) ([]WorksheetChartCell, error) {
+	rows, err := q.db.Query(ctx, upsertWorksheetChartCellsBatch,
+		arg.UserID,
+		arg.ChartIds,
 		arg.RowKeys,
 		arg.ColKeys,
 		arg.Values,

@@ -1,5 +1,5 @@
 {
-  "source": "Workbook 7.1 (p3): fill the qatal chart rows for מָצָא, שָׁמַע, and קָרַב (2 pts) and listen to \"07a Verb Answers\". The key stores the אתה and את forms the spec notes share their consonants (מָצָאתָ, מָצָאת).",
+  "source": "Workbook 7.1 (p3): fill the qatal chart rows for מָצָא, שָׁמַע, and קָרַב (2 pts) and listen to \"07a Verb Answers\". The accepted forms live on the chart, not on this item.",
   "type": "grid",
   "grading": "auto",
   "points": 2,
@@ -36,10 +36,5 @@
       "rows": ["r1", "r2", "r3"]
     }
   },
-  "answer_key": {
-    "cells": {
-      "r1/atah": { "accepted": ["מָצָאתָ"] },
-      "r1/at": { "accepted": ["מָצָאת"] }
-    }
-  }
+  "answer_key": null
 }

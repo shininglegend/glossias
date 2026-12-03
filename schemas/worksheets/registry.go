@@ -78,7 +78,11 @@ func load() {
 			}
 		}
 		compiled = map[string]*jsonschema.Schema{}
-		for _, name := range []string{"richtext.schema.json"} {
+		for _, name := range []string{
+			"richtext.schema.json",
+			"chart.definition.schema.json",
+			"chart.answer_key.schema.json",
+		} {
 			if err := compile(c, name); err != nil {
 				loadErr = err
 				return
@@ -184,6 +188,17 @@ func ValidateAnswerKey(itemType string, key json.RawMessage) error {
 	}
 	t := byName[itemType]
 	return validate(t.AnswerKeySchema, key)
+}
+
+// ValidateSchema checks a document against a schema compiled with the registry.
+// Chart definitions are not item types; graders never see them until ExpandChart
+// has flattened the rows an item covers.
+func ValidateSchema(name string, raw json.RawMessage) error {
+	load()
+	if loadErr != nil {
+		return loadErr
+	}
+	return validate(name, raw)
 }
 
 // ValidateRichText checks a rich-text document.

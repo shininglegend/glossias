@@ -606,9 +606,15 @@ func gradeAndStore(ctx context.Context, userID string, s session, current *Score
 		}
 	}
 
+	charts, err := gradingCharts(ctx, s.sheet.CourseID, byItem, itemIDs)
+	if err != nil {
+		return GradeOutcome{}, err
+	}
+
 	out := GradeOutcome{Items: []ItemOutcome{}, Skipped: []Skipped{}}
 	var checks []ResponseCheck
 	var pending []ItemOutcome
+	var pendingCells []cellPending
 	for _, id := range itemIDs {
 		item, ok := byItem[id]
 		switch {
@@ -628,9 +634,21 @@ func gradeAndStore(ctx context.Context, userID string, s session, current *Score
 			out.Skipped = append(out.Skipped, Skipped{ItemID: id, Reason: "locked"})
 			continue
 		}
-		result, err := grading.Grade(graderItem(item, s), answer.Value)
+		// Chart-backed grids grade the chart's cells, not an item-level key.
+		// Non-chart items pass through unchanged.
+		gradeItem, graded, err := charts.apply(item)
+		if err != nil {
+			return GradeOutcome{}, err
+		}
+		result, err := grading.Grade(graderItem(gradeItem, s), answer.Value)
 		if err != nil {
 			return GradeOutcome{}, fmt.Errorf("grade item %d: %w", id, err)
+		}
+		if graded != nil {
+			pendingCells = append(pendingCells, cellPending{
+				ItemID: item.ID, ChartID: graded.ChartID, Blanks: graded.Blanks,
+				Value: answer.Value, Parts: result.Parts,
+			})
 		}
 		if result.Verdict == grading.VerdictUnanswered && !submit {
 			out.Skipped = append(out.Skipped, Skipped{ItemID: id, Reason: "unanswered"})
@@ -672,6 +690,13 @@ func gradeAndStore(ctx context.Context, userID string, s session, current *Score
 			out.Items = append(out.Items, o)
 		}
 		if err := attachKeys(ctx, s.sheet.ID, released, out.Items); err != nil {
+			return GradeOutcome{}, err
+		}
+		writtenIDs := map[int]struct{}{}
+		for id := range written {
+			writtenIDs[id] = struct{}{}
+		}
+		if err := persistGradedCells(ctx, userID, pendingCells, writtenIDs); err != nil {
 			return GradeOutcome{}, err
 		}
 	}

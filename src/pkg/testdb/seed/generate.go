@@ -535,9 +535,8 @@ func (g *gen) worksheets() {
 		g.add("worksheet_passages", int32(course), int32(course), "Story 01a", story,
 			seedJSON([]any{map[string]any{"label": "1", "text": "yoshev", "tokens": []string{"yoshev"}}}),
 			"he")
-		g.add("worksheet_charts", int32(course), int32(course), "07-paal-qatal",
-			seedJSON(map[string]any{"shape": "qatal", "rows": []string{"מָצָא", "שָׁמַע", "קָרַב"}}),
-			seedJSON(map[string]any{"cells": map[string]any{}}))
+		def, key := seedQatalChart()
+		g.add("worksheet_charts", int32(course), int32(course), "07-paal-qatal", def, key)
 		g.add("worksheet_templates", int32(course), int32(course), "worksheet", "weekly-a",
 			seedJSON(map[string]any{"code": "{week}.{part}"}))
 
@@ -548,7 +547,7 @@ func (g *gen) worksheets() {
 			user := g.ds.Students[KindPaid][0]
 			g.add("worksheet_responses", user, int32(published.ResponseItemID), "", int32(published.ID),
 				seedJSON(map[string]any{"text": "bah"}), "saved", nil, nil, nil, nil, int32(0), now, nil)
-			g.add("worksheet_chart_cells", user, int32(course), "מָצָא", "אני", "מצאתי", nil, now)
+			g.add("worksheet_chart_cells", user, int32(course), "r1", "ani", "מצאתי", nil, now)
 			g.add("worksheet_events", user, int32(published.ID), int32(published.ResponseItemID), "", "check",
 				seedJSON(map[string]any{"state": "saved"}), nil, now)
 			g.add("worksheet_scores", user, int32(published.ID), "in_progress", seedNum("0"), seedNum("20"), int32(0), nil, now)
@@ -648,6 +647,39 @@ func parseSheetCode(code string) (int32, int32) {
 		panic("worksheet code " + code)
 	}
 	return int32(week), int32(part)
+}
+
+func seedQatalChart() (string, string) {
+	var cols []any
+	for _, col := range []struct{ id, label string }{
+		{"ani", "אני"},
+		{"atah", "אתה"},
+		{"at", "את"},
+		{"hu", "הוא"},
+		{"hi", "היא"},
+		{"anachnu", "אנחנו"},
+		{"atem", "אתם"},
+		{"aten", "אתן"},
+		{"hem-henah", "הם|הנה"},
+	} {
+		cols = append(cols, map[string]any{"id": col.id, "label": seedDoc(col.label, "target")})
+	}
+	def := seedJSON(map[string]any{
+		"shape":   "qatal",
+		"columns": cols,
+		"rows": []any{map[string]any{
+			"id": "r1", "lexeme": "מָצָא", "gloss": "find", "root": "מצא",
+			"state": "fill", "given_col": "ani",
+		}},
+		"cells": map[string]any{
+			"r1/ani": map[string]any{"state": "given", "text": "מָצָאתִי"},
+		},
+	})
+	key := seedJSON(map[string]any{"cells": map[string]any{
+		"r1/atah": map[string]any{"accepted": []string{"מָצָאתָ"}},
+		"r1/at":   map[string]any{"accepted": []string{"מָצָאת"}},
+	}})
+	return def, key
 }
 
 func seedDoc(text, lang string) map[string]any {

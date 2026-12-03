@@ -1,5 +1,214 @@
 // Generated from schemas/worksheets. Do not edit.
 export const worksheetSchemas = {
+  "https://glossias.local/schemas/worksheets/chart.answer_key.schema.json": {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "https://glossias.local/schemas/worksheets/chart.answer_key.schema.json",
+    title: "paradigm chart answer key",
+    $comment:
+      "Accepted forms for blank cells only. Cell ids are rowId/colId, the same ids ExpandChart writes into a grid key. A pointed form and the consonants a student types compare equal when vowels are not graded.",
+    type: "object",
+    additionalProperties: false,
+    required: ["cells"],
+    properties: {
+      cells: {
+        type: "object",
+        propertyNames: {
+          pattern: "^[A-Za-z][A-Za-z0-9_-]*/[A-Za-z][A-Za-z0-9_-]*$",
+        },
+        additionalProperties: {
+          type: "object",
+          additionalProperties: false,
+          required: ["accepted"],
+          properties: {
+            accepted: {
+              type: "array",
+              minItems: 1,
+              items: {
+                type: "string",
+                minLength: 1,
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  "https://glossias.local/schemas/worksheets/chart.definition.schema.json": {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "https://glossias.local/schemas/worksheets/chart.definition.schema.json",
+    title: "paradigm chart definition",
+    $comment:
+      "Hebrew qatal, yiqtol, and qotel, or custom columns. Greek shape presets are W16. Row and column ids are ASCII so stored cells survive a vowel fix.",
+    type: "object",
+    additionalProperties: false,
+    required: ["shape", "columns", "rows"],
+    properties: {
+      shape: {
+        enum: ["qatal", "yiqtol", "qotel", "custom"],
+      },
+      columns: {
+        type: "array",
+        minItems: 1,
+        items: {
+          $ref: "#/$defs/column",
+        },
+      },
+      rows: {
+        type: "array",
+        minItems: 1,
+        items: {
+          $ref: "#/$defs/row",
+        },
+      },
+      cells: {
+        type: "object",
+        propertyNames: {
+          pattern: "^[A-Za-z][A-Za-z0-9_-]*/[A-Za-z][A-Za-z0-9_-]*$",
+        },
+        additionalProperties: {
+          $ref: "#/$defs/cell",
+        },
+      },
+      panels: {
+        type: "array",
+        items: {
+          $ref: "#/$defs/panel",
+        },
+      },
+      hints: {
+        type: "array",
+        items: {
+          $ref: "#/$defs/hint",
+        },
+      },
+    },
+    $defs: {
+      id: {
+        type: "string",
+        pattern: "^[A-Za-z][A-Za-z0-9_-]*$",
+      },
+      column: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "label"],
+        properties: {
+          id: {
+            $ref: "#/$defs/id",
+          },
+          label: {
+            $ref: "richtext.schema.json",
+          },
+        },
+      },
+      row: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "state"],
+        properties: {
+          id: {
+            $ref: "#/$defs/id",
+          },
+          lexeme: {
+            type: "string",
+          },
+          gloss: {
+            type: "string",
+          },
+          root: {
+            type: "string",
+          },
+          state: {
+            enum: ["fill", "given", "not_applicable"],
+          },
+          given_col: {
+            $ref: "#/$defs/id",
+          },
+          asterisk: {
+            type: "boolean",
+          },
+        },
+        allOf: [
+          {
+            if: {
+              properties: {
+                state: {
+                  const: "fill",
+                },
+              },
+              required: ["state"],
+            },
+            then: {
+              required: ["given_col"],
+            },
+          },
+        ],
+      },
+      cell: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          state: {
+            enum: ["given", "blank", "disabled"],
+          },
+          text: {
+            type: "string",
+          },
+        },
+      },
+      panel: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "kind", "body"],
+        properties: {
+          id: {
+            $ref: "#/$defs/id",
+          },
+          kind: {
+            enum: ["vowel_template", "model", "infinitive", "custom"],
+          },
+          body: {
+            $ref: "richtext.schema.json",
+          },
+        },
+      },
+      hint: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "body"],
+        properties: {
+          id: {
+            $ref: "#/$defs/id",
+          },
+          rows: {
+            type: "array",
+            items: {
+              $ref: "#/$defs/id",
+            },
+          },
+          show: {
+            enum: ["always", "after_grading"],
+          },
+          body: {
+            $ref: "richtext.schema.json",
+          },
+          link: {
+            type: "object",
+            additionalProperties: false,
+            required: ["chart_key"],
+            properties: {
+              chart_key: {
+                type: "string",
+                minLength: 1,
+              },
+              label: {
+                type: "string",
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   "https://glossias.local/schemas/worksheets/choice.answer_key.schema.json": {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     $id: "https://glossias.local/schemas/worksheets/choice.answer_key.schema.json",

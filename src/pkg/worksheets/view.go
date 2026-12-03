@@ -60,11 +60,16 @@ func loadSheetView(ctx context.Context, sheet Worksheet, userID string) (SheetVi
 	if err := attachReleasedKeys(ctx, sheet.ID, items, responses, score, settings.ChecksPerItem); err != nil {
 		return SheetView{}, nil, err
 	}
+	charts, err := studentCharts(ctx, sheet.CourseID, userID, items, responses, score, settings.ChecksPerItem)
+	if err != nil {
+		return SheetView{}, nil, err
+	}
 	return SheetView{
 		Worksheet: sheet,
 		Items:     items,
 		Passages:  passages,
 		Responses: responses,
+		Charts:    charts,
 	}, score, nil
 }
 

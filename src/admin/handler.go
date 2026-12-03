@@ -11,6 +11,7 @@ import (
 	"glossias/src/admin/courses"
 	"glossias/src/admin/stories"
 	adminusers "glossias/src/admin/users"
+	adminws "glossias/src/admin/worksheets"
 
 	"github.com/gorilla/mux"
 )
@@ -20,6 +21,7 @@ type Handler struct {
 	stories *stories.Handler
 	courses *courses.Handler
 	users   *adminusers.Handler
+	charts  *adminws.Handler
 }
 
 func NewHandler(log *slog.Logger) *Handler {
@@ -28,6 +30,7 @@ func NewHandler(log *slog.Logger) *Handler {
 		stories: stories.NewHandler(log),
 		courses: courses.NewHandler(log),
 		users:   adminusers.NewHandler(log),
+		charts:  adminws.NewHandler(log),
 	}
 }
 
@@ -40,6 +43,7 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 	h.stories.RegisterRoutes(r)
 	h.courses.RegisterRoutes(r)
 	h.users.RegisterRoutes(r)
+	h.charts.RegisterRoutes(r)
 
 	// System page endpoints (super admin only)
 	r.HandleFunc("/cache/clear", h.clearCache).Methods("POST")

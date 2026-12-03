@@ -266,13 +266,27 @@ type GradingLog struct {
 	CreatedAt            time.Time `json:"createdAt"`
 }
 
+// SheetChart is a paradigm a worksheet item points at, without its answer key.
+// Cells are this student's entries for the whole chart, including rows filled
+// on an earlier worksheet. Hints that wait until grading are already removed
+// from Definition unless this worksheet has released them.
+type SheetChart struct {
+	ID         int             `json:"id"`
+	CourseID   int             `json:"courseId"`
+	Key        string          `json:"key"`
+	Definition json.RawMessage `json:"definition"`
+	Cells      []ChartCell     `json:"cells,omitempty"`
+}
+
 // SheetView is what opening a published worksheet reads: the sheet, its live
 // items without review flags, the passages those items use, and one student's
 // answers. Answer keys are attached only for items the student has checked
-// or for every item once the worksheet is submitted.
+// or for every item once the worksheet is submitted. Charts is set when an
+// item's config has a chart_ref.
 type SheetView struct {
 	Worksheet Worksheet     `json:"worksheet"`
 	Items     []StudentItem `json:"items"`
 	Passages  []Passage     `json:"passages"`
 	Responses []Response    `json:"responses"`
+	Charts    []SheetChart  `json:"charts,omitempty"`
 }

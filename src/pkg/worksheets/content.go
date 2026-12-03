@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"glossias/src/pkg/generated/db"
 	"glossias/src/pkg/models"
@@ -301,11 +302,11 @@ func ListChartsForStudent(ctx context.Context, courseID int) ([]StudentChart, er
 }
 
 func validateChart(in Chart) error {
-	if in.CourseID < 1 || in.Key == "" {
+	if in.CourseID < 1 || strings.TrimSpace(in.Key) == "" {
 		return fmt.Errorf("%w: chart key and course are required", ErrInvalid)
 	}
-	if err := requireJSON(in.Definition, "chart definition"); err != nil {
-		return err
+	if !asciiKey(in.Key) {
+		return fmt.Errorf("%w: chart key must be ASCII", ErrInvalid)
 	}
-	return requireJSON(in.AnswerKey, "chart answer key")
+	return validateChartDocument(in.Definition, in.AnswerKey)
 }

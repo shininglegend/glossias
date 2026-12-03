@@ -312,6 +312,14 @@ func (f *fixtures) cases() []Case {
 		Case{Name: "admin-write/worksheet-import/student-denied", Method: "POST",
 			Path: fmt.Sprintf("/api/admin/worksheets/import?course_id=%d", f.sheet.CourseID),
 			As:   f.paid, Want: http.StatusForbidden, Body: worksheetImportBody(f.sheet.CourseID)},
+		Case{Name: "admin-write/worksheet-quick-entry/super-admin", Method: "POST",
+			Path: fmt.Sprintf("/api/admin/worksheets/%d/quick-entry", f.draftSheet.ID),
+			As:   f.super, Mutates: true, Want: http.StatusOK,
+			Body: map[string]any{"text": "= Answer each question with a full sentence.", "version": 1, "confirm": true}},
+		Case{Name: "admin-write/worksheet-copy/super-admin", Method: "POST",
+			Path: fmt.Sprintf("/api/admin/worksheets/%d/copy", f.draftSheet.ID),
+			As:   f.super, Mutates: true, Want: http.StatusOK,
+			Body: map[string]any{"code": "30.1", "courseId": f.draftSheet.CourseID}},
 	)
 	return cs
 }

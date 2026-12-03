@@ -8,6 +8,7 @@ import { Card, CardContent } from "~/components/ui/Card";
 import { pageMeta } from "~/lib/pageTitle";
 import { useWorksheetEditorApi } from "~/services/worksheetEditorApi";
 import type { EditorSheet } from "~/lib/worksheets/editor";
+import { weeklyTemplates } from "~/lib/worksheets/quickentry";
 
 export function meta() {
   return pageMeta("Worksheet editor");
@@ -20,6 +21,12 @@ export default function AdminWorksheets() {
   const [sheets, setSheets] = React.useState<EditorSheet[]>([]);
   const [code, setCode] = React.useState("");
   const [title, setTitle] = React.useState("");
+  const [template, setTemplate] = React.useState("weekly-a");
+  const [story, setStory] = React.useState("");
+  const [chapter, setChapter] = React.useState("");
+  const [cards, setCards] = React.useState("");
+  const [lecture, setLecture] = React.useState("");
+  const [destCourse, setDestCourse] = React.useState<number | undefined>();
   const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
@@ -38,6 +45,36 @@ export default function AdminWorksheets() {
     if (!courseId || !code.trim()) return;
     const sheet = await api.create(courseId, code.trim(), title.trim(), "he");
     navigate(`/admin/worksheets/${sheet.id}`);
+  }
+
+  async function fromTemplate() {
+    if (!courseId || !code.trim()) return;
+    try {
+      const doc = await api.fromTemplate(
+        courseId,
+        template,
+        code.trim(),
+        title.trim(),
+        { story, chapter, cards, lecture },
+      );
+      navigate(`/admin/worksheets/${doc.worksheet.id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not apply the template",
+      );
+    }
+  }
+
+  async function copySet() {
+    if (!courseId || !destCourse) return;
+    try {
+      await api.copySet(courseId, destCourse);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not copy the worksheets",
+      );
+    }
   }
 
   return (
@@ -81,6 +118,69 @@ export default function AdminWorksheets() {
             disabled={!courseId}
           >
             New worksheet
+          </Button>
+          <div>
+            <Label htmlFor="weekly-template">Weekly template</Label>
+            <select
+              id="weekly-template"
+              className="h-9 w-full rounded-md border border-slate-300 px-2 text-sm"
+              value={template}
+              onChange={(event) => setTemplate(event.target.value)}
+            >
+              {weeklyTemplates.map((item) => (
+                <option key={item.name} value={item.name}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input
+              aria-label="Story"
+              placeholder="Story, such as 02a"
+              value={story}
+              onChange={(event) => setStory(event.target.value)}
+            />
+            <Input
+              aria-label="Chapter"
+              placeholder="Chapter"
+              value={chapter}
+              onChange={(event) => setChapter(event.target.value)}
+            />
+            <Input
+              aria-label="Cards"
+              placeholder="Flashcards"
+              value={cards}
+              onChange={(event) => setCards(event.target.value)}
+            />
+            <Input
+              aria-label="Lecture"
+              placeholder="Lecture"
+              value={lecture}
+              onChange={(event) => setLecture(event.target.value)}
+            />
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void fromTemplate()}
+            disabled={!courseId}
+          >
+            New from template
+          </Button>
+          <div>
+            <Label htmlFor="dest-course">
+              Copy this course's worksheets to
+            </Label>
+            <CourseSelector value={destCourse} onChange={setDestCourse} />
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void copySet()}
+            disabled={!courseId || !destCourse}
+          >
+            Copy set
           </Button>
         </CardContent>
       </Card>

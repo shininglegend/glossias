@@ -892,3 +892,73 @@ WHERE i.worksheet_id = @worksheet_id
 UPDATE worksheet_items
 SET deleted_at = NULL
 WHERE item_id = $1 AND worksheet_id = $2;
+
+-- name: CopyCourseMedia :many
+INSERT INTO worksheet_media (course_id, name, kind, url, bucket, file_path, story_id)
+SELECT @dest_course_id, src.name, src.kind, src.url, src.bucket, src.file_path, src.story_id
+FROM worksheet_media AS src
+WHERE src.course_id = @source_course_id
+ON CONFLICT (course_id, name) DO UPDATE
+SET name = worksheet_media.name
+RETURNING media_id, name;
+
+-- name: CopyCoursePassages :many
+INSERT INTO worksheet_passages (course_id, name, story_id, lines, language_code)
+SELECT @dest_course_id, src.name, src.story_id, src.lines, src.language_code
+FROM worksheet_passages AS src
+WHERE src.course_id = @source_course_id
+ON CONFLICT (course_id, name) DO UPDATE
+SET lines = EXCLUDED.lines,
+    language_code = EXCLUDED.language_code
+RETURNING passage_id, name;
+
+-- name: CopyCourseCharts :many
+INSERT INTO worksheet_charts (course_id, chart_key, definition, answer_key)
+SELECT @dest_course_id, src.chart_key, src.definition, src.answer_key
+FROM worksheet_charts AS src
+WHERE src.course_id = @source_course_id
+ON CONFLICT (course_id, chart_key) DO UPDATE
+SET definition = EXCLUDED.definition,
+    answer_key = EXCLUDED.answer_key
+RETURNING chart_id, chart_key;
+
+-- name: CopyCourseTemplates :many
+INSERT INTO worksheet_templates (course_id, kind, name, body)
+SELECT @dest_course_id, src.kind, src.name, src.body
+FROM worksheet_templates AS src
+WHERE src.course_id = @source_course_id
+ON CONFLICT (course_id, kind, name) DO UPDATE
+SET body = EXCLUDED.body
+RETURNING template_id, kind, name;
+
+-- name: CopyCourseLegend :exec
+INSERT INTO worksheet_legend (course_id, name, kind, label, media_id, position)
+SELECT @dest_course_id, src.name, src.kind, src.label, dest.media_id, src.position
+FROM worksheet_legend AS src
+LEFT JOIN worksheet_media AS old ON old.media_id = src.media_id
+LEFT JOIN worksheet_media AS dest
+  ON dest.course_id = @dest_course_id AND dest.name = old.name
+WHERE src.course_id = @source_course_id
+ON CONFLICT (course_id, name) DO NOTHING;
+
+-- name: CopyCourseWorksheets :many
+-- A copied set starts as drafts so last term's published sheets are not opened
+-- for the new course's students until the professor publishes them.
+INSERT INTO worksheets (
+    course_id, code, week, part, title, language_code, story_id, expected_points,
+    status, settings, source_ref
+)
+SELECT @dest_course_id, src.code, src.week, src.part, src.title, src.language_code,
+       src.story_id, src.expected_points, 'draft', src.settings, 'copy of ' || src.code
+FROM worksheets AS src
+WHERE src.course_id = @source_course_id
+RETURNING worksheet_id, code;
+
+-- name: ListCourseWorksheetItems :many
+SELECT i.item_id, i.worksheet_id, i.parent_id, i.position, i.type, i.schema_version,
+       i.config, i.answer_key, i.points, i.grading, i.graded_marks, i.passage_id,
+       i.review_flags, w.code
+FROM worksheet_items AS i
+JOIN worksheets AS w ON w.worksheet_id = i.worksheet_id
+WHERE w.course_id = $1 AND i.deleted_at IS NULL
+ORDER BY w.week, w.part, i.parent_id NULLS FIRST, i.position, i.item_id;

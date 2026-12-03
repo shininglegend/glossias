@@ -50,7 +50,15 @@ type Querier interface {
 	ClearStoryGrammarPoints(ctx context.Context, storyID int32) error
 	CloseAnonymousTimeEntry(ctx context.Context, arg CloseAnonymousTimeEntryParams) error
 	CloseTimeEntry(ctx context.Context, arg CloseTimeEntryParams) error
+	CopyCourseCharts(ctx context.Context, arg CopyCourseChartsParams) ([]CopyCourseChartsRow, error)
+	CopyCourseLegend(ctx context.Context, arg CopyCourseLegendParams) error
+	CopyCourseMedia(ctx context.Context, arg CopyCourseMediaParams) ([]CopyCourseMediaRow, error)
+	CopyCoursePassages(ctx context.Context, arg CopyCoursePassagesParams) ([]CopyCoursePassagesRow, error)
 	CopyCourseStoryLinks(ctx context.Context, arg CopyCourseStoryLinksParams) error
+	CopyCourseTemplates(ctx context.Context, arg CopyCourseTemplatesParams) ([]CopyCourseTemplatesRow, error)
+	// A copied set starts as drafts so last term's published sheets are not opened
+	// for the new course's students until the professor publishes them.
+	CopyCourseWorksheets(ctx context.Context, arg CopyCourseWorksheetsParams) ([]CopyCourseWorksheetsRow, error)
 	CountLiveChildren(ctx context.Context, parentID pgtype.Int4) (int64, error)
 	CountProduceGradingPrompts(ctx context.Context) (int64, error)
 	CountStoriesForCourses(ctx context.Context, courseIds []int32) ([]CountStoriesForCoursesRow, error)
@@ -444,6 +452,7 @@ type Querier interface {
 	ListCourseAccessForUser(ctx context.Context, arg ListCourseAccessForUserParams) ([]ListCourseAccessForUserRow, error)
 	ListCourseIDsForStories(ctx context.Context, storyIds []int32) ([]ListCourseIDsForStoriesRow, error)
 	ListCourseSections(ctx context.Context, parentCourseID int32) ([]ListCourseSectionsRow, error)
+	ListCourseWorksheetItems(ctx context.Context, courseID int32) ([]ListCourseWorksheetItemsRow, error)
 	ListCourses(ctx context.Context) ([]ListCoursesRow, error)
 	ListCoursesForStory(ctx context.Context, storyID int32) ([]ListCoursesForStoryRow, error)
 	ListGrammarPoints(ctx context.Context) ([]GrammarPoint, error)

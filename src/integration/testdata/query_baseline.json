@@ -27,6 +27,10 @@
     "queries": 10,
     "status": 409
   },
+  "admin-write/worksheet-copy/super-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
   "admin-write/worksheet-import/student-denied/cold": {
     "queries": 2,
     "status": 403
@@ -38,6 +42,10 @@
   "admin-write/worksheet-import/super-admin/cold": {
     "queries": 7,
     "status": 201
+  },
+  "admin-write/worksheet-quick-entry/super-admin/cold": {
+    "queries": 11,
+    "status": 200
   },
   "admin/annotations-line/course-admin/cold": {
     "queries": 8,

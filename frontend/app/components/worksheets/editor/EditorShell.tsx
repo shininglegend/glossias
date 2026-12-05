@@ -34,6 +34,7 @@ import {
 } from "~/services/worksheetEditorApi";
 import { ItemBody } from "../ItemBody";
 import QuickEntryDialog from "./QuickEntryDialog";
+import { starterLines } from "~/lib/worksheets/quickentry";
 import type { StudentItem } from "~/types/worksheetStudent";
 
 type Mode = "edit" | "preview" | "try";
@@ -490,6 +491,20 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
                 {entry.label}
               </Button>
             ))}
+            <p className="px-3 pt-2 text-xs font-medium text-slate-500">
+              Hebrew starters
+            </p>
+            {starterLines.map((starter) => (
+              <Button
+                key={starter.label}
+                type="button"
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => void pasteStarter(starter.text)}
+              >
+                {starter.label}
+              </Button>
+            ))}
           </div>
         </div>
       )}
@@ -543,6 +558,18 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     const next = await api.restore(doc.worksheet.id, id, doc.worksheet.version);
     setDoc(next);
     setHistory(false);
+  }
+
+  async function pasteStarter(text: string) {
+    if (!doc) return;
+    setMenu(false);
+    try {
+      const next = await api.quickEntry(doc.worksheet.id, doc.worksheet.version, text);
+      setDoc(next);
+      setStatus("saved");
+    } catch (err) {
+      setError(message(err));
+    }
   }
 
   async function copyThisSheet() {

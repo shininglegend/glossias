@@ -40,6 +40,29 @@ export function substituteTemplate(
     .replaceAll("{lecture}", vars.lecture ?? "");
 }
 
+export const starterLines: { label: string; text: string }[] = [
+  {
+    label: "Dialogue verb fill",
+    text: "(אֵלִיָּה) אֶת־מִי הִפְקַדְתָּ | (מֹשֶׁה) אֶת־נְשִׂיאֵי הַמַּטֹּת [[הִפְקַדְתִּי]] (1 pt)",
+  },
+  {
+    label: "Story comprehension question",
+    text: "Who heard the snake? (1 pt)",
+  },
+  {
+    label: "Speed-read",
+    text: "Speed-read Story 01a out loud: __ min __ sec (1 pt)",
+  },
+  {
+    label: "Watch video",
+    text: 'Watch "Puppet Story 01a" [] (3 pts)',
+  },
+  {
+    label: "True/false",
+    text: "{אֱמֶת / *שֶׁקֶר} הָאִשָּׁה שָׁלְחָה יַד־הָאִישׁ",
+  },
+];
+
 export const weeklyTemplates: { name: string; label: string; body: string }[] =
   [
     {

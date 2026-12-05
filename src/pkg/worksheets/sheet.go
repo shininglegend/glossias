@@ -101,6 +101,8 @@ func ListPublishedWorksheets(ctx context.Context, courseID int) ([]Worksheet, er
 
 // UpdateWorksheet saves a worksheet and bumps its version. The caller's
 // Version must be the version they read; otherwise ErrConflict is returned.
+// A language change on a worksheet students have answered returns
+// ErrLanguageLocked.
 func UpdateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 	if err := ready(); err != nil {
 		return Worksheet{}, err
@@ -137,8 +139,14 @@ func UpdateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 			if !errors.Is(dbErr(err), ErrNotFound) {
 				return writeErr(err)
 			}
-			if _, getErr := queries.GetWorksheet(txCtx, int32(in.ID)); getErr != nil {
+			row, getErr := queries.GetWorksheet(txCtx, int32(in.ID))
+			if getErr != nil {
 				return dbErr(getErr)
+			}
+			// The update matches no row on a stale version, or on a language
+			// change once students have answered.
+			if int(row.Version) == in.Version && row.LanguageCode != in.LanguageCode {
+				return ErrLanguageLocked
 			}
 			return ErrConflict
 		}

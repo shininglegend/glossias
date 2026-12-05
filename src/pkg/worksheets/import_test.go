@@ -57,8 +57,8 @@ func TestImportWeeksOneToSixDropKeys(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("item inserts = %d", len(calls))
 	}
-	keys, _ := calls[0].Args[6].([]string)
-	flags, _ := calls[0].Args[9].([]string)
+	keys, _ := calls[0].Args[7].([]string)
+	flags, _ := calls[0].Args[10].([]string)
 	if len(keys) != 1 || keys[0] != "" {
 		t.Fatalf("stored key = %#v", keys)
 	}

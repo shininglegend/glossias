@@ -71,3 +71,18 @@ func TestQuickEntryConfirmBudget(t *testing.T) {
 func superUser() []any {
 	return []any{"admin-1", "a@example.com", "Admin", pgtype.Bool{Bool: true, Valid: true}, pgtype.Timestamp{}, pgtype.Timestamp{}}
 }
+
+func TestFromTemplateRejectsUnknownLanguage(t *testing.T) {
+	h, mock := newLibraryHandler(t)
+	body := `{"name":"weekly-a","code":"3.1","language":"la"}`
+	req := asAdmin(httptest.NewRequest(http.MethodPost, "/api/admin/courses/3/worksheets/from-template", strings.NewReader(body)))
+	req = mux.SetURLVars(req, map[string]string{"id": "3"})
+	rr := httptest.NewRecorder()
+	h.worksheetFromTemplate(rr, req)
+	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "language") {
+		t.Fatalf("status = %d body %s", rr.Code, rr.Body.String())
+	}
+	if n := len(mock.Calls("INSERT INTO worksheets")); n != 0 {
+		t.Fatalf("inserts = %d, want none", n)
+	}
+}

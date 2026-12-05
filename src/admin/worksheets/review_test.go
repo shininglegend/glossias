@@ -55,4 +55,8 @@ func TestReviewQueueBudget(t *testing.T) {
 		body.Data.Groups[0].Answers[1].State != "pending_ai" {
 		t.Fatalf("group = %+v", body.Data.Groups[0])
 	}
+	// The page sets answer direction from the sheet's language.
+	if body.Data.Code != "7.1" || body.Data.Title != "Story" || body.Data.LanguageCode != "he" {
+		t.Fatalf("sheet fields = %q %q %q", body.Data.Code, body.Data.Title, body.Data.LanguageCode)
+	}
 }

@@ -95,7 +95,17 @@ UPDATE worksheets SET
     source_ref = $13,
     version = version + 1,
     updated_at = now()
-WHERE worksheet_id = $1 AND version = $2
+WHERE worksheets.worksheet_id = $1 AND worksheets.version = $2
+    -- The language is fixed once students have answered: graded marks and
+    -- answer normalization depend on it. A refused change matches no row.
+    AND (
+        worksheets.language_code = $7
+        OR NOT (
+            EXISTS (SELECT 1 FROM worksheet_responses AS r WHERE r.worksheet_id = $1)
+            OR EXISTS (SELECT 1 FROM worksheet_scores AS s WHERE s.worksheet_id = $1)
+            OR EXISTS (SELECT 1 FROM worksheet_grading_log AS g WHERE g.worksheet_id = $1)
+        )
+    )
 RETURNING *;
 
 -- name: DeleteWorksheet :exec
@@ -282,7 +292,7 @@ RETURNING *;
 DELETE FROM worksheet_charts WHERE chart_id = $1;
 
 -- name: LockWorksheetChart :one
-SELECT chart_id FROM worksheet_charts WHERE chart_id = $1 FOR UPDATE;
+SELECT * FROM worksheet_charts WHERE chart_id = $1 FOR UPDATE;
 
 -- name: ChartHasCells :one
 SELECT EXISTS (
@@ -353,6 +363,11 @@ SELECT * FROM worksheet_responses
 WHERE item_id = $1
 ORDER BY user_id, part_key;
 
+-- name: ListWorksheetResponsesByItems :many
+SELECT * FROM worksheet_responses
+WHERE item_id = ANY(@item_ids::int[])
+ORDER BY item_id, user_id, part_key;
+
 -- name: ListWorksheetResponsesForUsers :many
 SELECT r.* FROM worksheet_responses r
 JOIN worksheet_items i ON i.item_id = r.item_id AND i.deleted_at IS NULL
@@ -360,26 +375,35 @@ WHERE r.worksheet_id = @worksheet_id AND r.user_id = ANY(@user_ids::text[])
 ORDER BY r.user_id, r.item_id, r.part_key;
 
 -- name: SetWorksheetResponseVerdicts :exec
--- Teacher verdicts and regrades. checks_used stays put: this is not a student check.
-UPDATE worksheet_responses AS r SET
-    state = p.state,
-    verdict_source = NULLIF(p.verdict_source, ''),
-    feedback = NULLIF(p.feedback, ''),
-    points_awarded = NULLIF(p.points, '')::numeric,
-    graded_at = now(),
-    updated_at = now()
-FROM (
+-- Teacher verdicts and regrades, and one review event per row, in one
+-- statement. checks_used stays put: this is not a student check.
+WITH p AS (
     SELECT unnest(@user_ids::text[]) AS user_id,
            unnest(@part_keys::text[]) AS part_key,
            unnest(@states::text[]) AS state,
            unnest(@verdict_sources::text[]) AS verdict_source,
            unnest(@feedbacks::text[]) AS feedback,
-           unnest(@points::text[]) AS points
-) AS p
-WHERE r.worksheet_id = @worksheet_id
-  AND r.item_id = @item_id
-  AND r.user_id = p.user_id
-  AND r.part_key = p.part_key;
+           unnest(@points::text[]) AS points,
+           unnest(@events::text[]) AS event,
+           unnest(@values::text[]) AS value
+), updated AS (
+    UPDATE worksheet_responses AS r SET
+        state = p.state,
+        verdict_source = NULLIF(p.verdict_source, ''),
+        feedback = NULLIF(p.feedback, ''),
+        points_awarded = NULLIF(p.points, '')::numeric,
+        graded_at = now(),
+        updated_at = now()
+    FROM p
+    WHERE r.worksheet_id = @worksheet_id::int
+      AND r.item_id = @item_id::int
+      AND r.user_id = p.user_id
+      AND r.part_key = p.part_key
+)
+INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
+SELECT p.user_id, @worksheet_id::int, @item_id::int, NULLIF(p.part_key, ''), p.event,
+       CAST(NULLIF(p.value, '') AS jsonb), NULLIF(@actor_id::text, '')
+FROM p;
 
 -- name: EnsureWorksheetScores :exec
 INSERT INTO worksheet_scores (user_id, worksheet_id, status, points, max_points, pending_count)
@@ -413,17 +437,6 @@ ON CONFLICT (user_id, worksheet_id) DO UPDATE SET
     pending_count = EXCLUDED.pending_count,
     submitted_at = EXCLUDED.submitted_at,
     updated_at = now();
-
--- name: InsertWorksheetReviewEvents :exec
-INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
-SELECT e.user_id, @worksheet_id, @item_id, NULLIF(e.part_key, ''), e.event,
-       CAST(NULLIF(e.value, '') AS jsonb), NULLIF(@actor_id::text, '')
-FROM (
-    SELECT unnest(@user_ids::text[]) AS user_id,
-           unnest(@part_keys::text[]) AS part_key,
-           unnest(@events::text[]) AS event,
-           unnest(@values::text[]) AS value
-) AS e;
 
 -- name: ListWorksheetChartCells :many
 SELECT * FROM worksheet_chart_cells
@@ -833,11 +846,14 @@ WHERE NOT EXISTS (
 RETURNING chart_id, chart_key;
 
 -- name: CreateImportedWorksheetItems :many
--- Parents and their one level of children in one round trip. parent_client_id
--- is empty for a top-level item. Positions are unique among siblings.
+-- Parents and their one level of children in one round trip, for one or more
+-- worksheets (worksheet_ids is per row). parent_client_id is empty for a
+-- top-level item and names a parent on the same worksheet. Positions are
+-- unique among siblings.
 -- graded_marks '-' means no per-item override (NULL).
 WITH input AS (
     SELECT
+        unnest(@worksheet_ids::int[]) AS worksheet_id,
         unnest(@client_ids::text[]) AS client_id,
         unnest(@parent_client_ids::text[]) AS parent_client_id,
         unnest(@positions::int[]) AS position,
@@ -857,7 +873,7 @@ parents AS (
         points, grading, review_flags, passage_id, graded_marks
     )
     SELECT
-        @worksheet_id,
+        u.worksheet_id,
         NULL,
         u.position,
         u.type,
@@ -873,12 +889,13 @@ parents AS (
              ELSE string_to_array(u.graded_marks, ',') END
     FROM input AS u
     WHERE u.parent_client_id = ''
-    RETURNING item_id, position
+    RETURNING item_id, worksheet_id, position
 ),
 parent_map AS (
-    SELECT p.item_id, u.client_id
+    SELECT p.item_id, p.worksheet_id, u.client_id
     FROM parents AS p
-    JOIN input AS u ON u.position = p.position AND u.parent_client_id = ''
+    JOIN input AS u
+      ON u.worksheet_id = p.worksheet_id AND u.position = p.position AND u.parent_client_id = ''
 ),
 children AS (
     INSERT INTO worksheet_items (
@@ -886,7 +903,7 @@ children AS (
         points, grading, review_flags, passage_id, graded_marks
     )
     SELECT
-        @worksheet_id,
+        u.worksheet_id,
         pm.item_id,
         u.position,
         u.type,
@@ -901,16 +918,17 @@ children AS (
              WHEN u.graded_marks = '' THEN '{}'::text[]
              ELSE string_to_array(u.graded_marks, ',') END
     FROM input AS u
-    JOIN parent_map AS pm ON pm.client_id = u.parent_client_id
+    JOIN parent_map AS pm ON pm.worksheet_id = u.worksheet_id AND pm.client_id = u.parent_client_id
     WHERE u.parent_client_id <> ''
-    RETURNING item_id, parent_id, position
+    RETURNING item_id, worksheet_id, parent_id, position
 )
 SELECT pm.item_id, pm.client_id
 FROM parent_map AS pm
 UNION ALL
 SELECT c.item_id, u.client_id
 FROM children AS c
-JOIN input AS u ON u.position = c.position AND u.parent_client_id <> ''
+JOIN input AS u
+  ON u.worksheet_id = c.worksheet_id AND u.position = c.position AND u.parent_client_id <> ''
 JOIN parent_map AS pm ON pm.item_id = c.parent_id AND pm.client_id = u.parent_client_id;
 
 -- Gradebook (W8) -----------------------------------------------------------
@@ -1056,8 +1074,9 @@ WHERE i.worksheet_id = @worksheet_id
 SELECT chart_id, chart_key FROM worksheet_charts WHERE course_id = $1 ORDER BY chart_key;
 
 -- name: ListLiveItemsByChart :many
--- Live items in the course whose config points at this chart by key or id.
-SELECT i.* FROM worksheet_items AS i
+-- Live items in the course whose config points at this chart by key or id,
+-- each with its worksheet (the regrade needs the language and settings).
+SELECT sqlc.embed(i), sqlc.embed(w) FROM worksheet_items AS i
 JOIN worksheets AS w ON w.worksheet_id = i.worksheet_id
 WHERE w.course_id = @course_id
   AND i.deleted_at IS NULL
@@ -1140,7 +1159,7 @@ SELECT @dest_course_id, src.code, src.week, src.part, src.title, src.language_co
        src.story_id, src.expected_points, 'draft', src.settings, 'copy of ' || src.code
 FROM worksheets AS src
 WHERE src.course_id = @source_course_id
-RETURNING worksheet_id, code;
+RETURNING *;
 
 -- name: ListCourseWorksheetItems :many
 SELECT i.item_id, i.worksheet_id, i.parent_id, i.position, i.type, i.schema_version,

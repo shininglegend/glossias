@@ -117,6 +117,14 @@ func (h *Handler) saveEditorSheet(w http.ResponseWriter, r *http.Request) {
 		body.Settings = current.Settings
 	}
 	saved, err := ws.UpdateWorksheet(r.Context(), body)
+	if errors.Is(err, ws.ErrLanguageLocked) {
+		// The editor puts the stored language and graded marks back.
+		h.failData(w, http.StatusConflict, ws.ErrLanguageLocked.Error(), map[string]any{
+			"languageCode": current.LanguageCode,
+			"settings":     current.Settings,
+		})
+		return
+	}
 	if h.conflict(w, r, current.ID, err) {
 		return
 	}

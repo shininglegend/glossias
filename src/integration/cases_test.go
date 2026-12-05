@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"glossias/src/pkg/testdb/seed"
 	ws "glossias/src/pkg/worksheets"
@@ -62,6 +64,11 @@ type fixtures struct {
 	trialSheet        seed.WorksheetRef // published worksheet in the first trial course
 	sheetAdmin        string            // course admin of sheet's course
 	sheetSel          int               // select item on sheet
+	sheetChild        int               // response item inside sheet's group (auto_then_ai)
+
+	// otherAdmin administers otherCourse, a course other than sheet's.
+	otherAdmin  string
+	otherCourse int
 }
 
 func newFixtures(t *testing.T, ds *seed.Dataset) *fixtures {
@@ -148,12 +155,27 @@ func newFixtures(t *testing.T, ds *seed.Dataset) *fixtures {
 	}
 	f.sheetAdmin = ds.CourseAdmins[f.sheet.CourseID]
 	for _, r := range ds.Table("worksheet_items").Rows {
-		if int(r[1].(int32)) == f.sheet.ID && r[4].(string) == "select" {
+		if int(r[1].(int32)) != f.sheet.ID {
+			continue
+		}
+		switch {
+		case r[4].(string) == "select":
 			f.sheetSel = int(r[0].(int32))
+		case r[4].(string) == "response" && r[2] != nil:
+			f.sheetChild = int(r[0].(int32))
 		}
 	}
-	if f.sheetSel == 0 {
-		t.Fatal("seeded worksheet has no select item")
+	if f.sheetSel == 0 || f.sheetChild == 0 {
+		t.Fatal("seeded worksheet lacks a select item or a group child")
+	}
+	f.otherCourse = int(^uint(0) >> 1)
+	for course, id := range ds.CourseAdmins {
+		if course == f.sheet.CourseID || id == f.sheetAdmin || id == f.super {
+			continue
+		}
+		if course < f.otherCourse {
+			f.otherCourse, f.otherAdmin = course, id
+		}
 	}
 	return f
 }
@@ -251,17 +273,7 @@ func (f *fixtures) cases() []Case {
 		Case{Name: "admin/gradebook-speed/course-admin", Method: "GET", Path: fmt.Sprintf("/api/admin/worksheets/gradebook/reading-speed?course_id=%d", f.sheet.CourseID), As: f.sheetAdmin, Want: 200},
 		Case{Name: "admin/gradebook-cell/course-admin", Method: "GET", Path: fmt.Sprintf("/api/admin/worksheets/%d/students/%s?course_id=%d", f.sheet.ID, scored, f.sheet.CourseID), As: f.sheetAdmin, Want: 200},
 	)
-	otherAdmin := ""
-	otherCourse := int(^uint(0) >> 1)
-	for course, id := range f.ds.CourseAdmins {
-		if course == f.sheet.CourseID || id == f.sheetAdmin || id == f.super {
-			continue
-		}
-		if course < otherCourse {
-			otherCourse = course
-			otherAdmin = id
-		}
-	}
+	otherAdmin := f.otherAdmin
 	if otherAdmin != "" {
 		add(Case{Name: "admin/gradebook/other-admin", Method: "GET", Path: gb, As: otherAdmin, Want: http.StatusForbidden})
 	}
@@ -318,6 +330,8 @@ func (f *fixtures) cases() []Case {
 				As:   otherAdmin, Mutates: true, Want: http.StatusForbidden},
 		)
 	}
+
+	add(f.worksheetAdminCases()...)
 
 	// Student writes.
 	add(
@@ -407,6 +421,355 @@ func (f *fixtures) cases() []Case {
 			Body: map[string]any{"code": "30.1", "courseId": f.draftSheet.CourseID}},
 	)
 	return cs
+}
+
+// worksheetAdminCases covers every admin worksheet route (src/admin/worksheets)
+// that the cases above leave out, plus the roles they leave out: each route
+// as the super admin, as the sheet's course admin, and as the admin of
+// another course (403). Rows named by id that belong to the sheet's course
+// are also tried by the other admin through its own course: 404.
+func (f *fixtures) worksheetAdminCases() []Case {
+	var cs []Case
+	c := f.sheet.CourseID
+	paid := f.ds.Students[seed.KindPaid][0]
+	courseWS := fmt.Sprintf("/api/admin/courses/%d", c)
+	sheet := fmt.Sprintf("/api/admin/worksheets/%d", f.sheet.ID)
+	draft := fmt.Sprintf("/api/admin/worksheets/%d", f.draftSheet.ID)
+	lib := "/api/admin/worksheets/library"
+	q := fmt.Sprintf("?course_id=%d", c)
+
+	// roles adds c once per role not in skip: super admin and course admin
+	// with c.Want, the other course's admin with 403. Every write mutates.
+	roles := func(base Case, skip ...string) {
+		for _, r := range []struct {
+			who, id string
+			want    int
+		}{
+			{"super-admin", f.super, base.Want},
+			{"course-admin", f.sheetAdmin, base.Want},
+			{"other-admin", f.otherAdmin, http.StatusForbidden},
+		} {
+			if r.id == "" || slices.Contains(skip, r.who) {
+				continue
+			}
+			rc := base
+			rc.Name, rc.As, rc.Want = base.Name+"/"+r.who, r.id, r.want
+			rc.Mutates = base.Method != http.MethodGet
+			cs = append(cs, rc)
+		}
+	}
+	// foreign is the other admin asking, through its own course, for a row
+	// that belongs to the sheet's course.
+	foreign := func(base Case) {
+		if f.otherAdmin == "" {
+			return
+		}
+		base.Name, base.As, base.Want = base.Name+"/other-admin-foreign-row", f.otherAdmin, http.StatusNotFound
+		base.Mutates = base.Method != http.MethodGet
+		cs = append(cs, base)
+	}
+	oq := fmt.Sprintf("?course_id=%d", f.otherCourse)
+
+	// Reads and writes that already had some roles.
+	roles(Case{Name: "admin/worksheet-editor", Method: "GET", Path: draft + "/editor", Want: 200}, "course-admin", "other-admin")
+	roles(Case{Name: "admin/worksheet-revisions", Method: "GET", Path: draft + "/revisions", Want: 200}, "course-admin")
+	roles(Case{Name: "admin/worksheet-list", Method: "GET", Path: courseWS + "/worksheets", Want: 200}, "course-admin")
+	roles(Case{Name: "admin/worksheet-review", Method: "GET", Path: sheet + "/review", Want: 200}, "course-admin", "other-admin")
+	roles(Case{Name: "admin/worksheet-charts", Method: "GET", Path: courseWS + "/charts", Want: 200}, "course-admin", "other-admin")
+	roles(Case{Name: "admin/worksheet-library", Method: "GET", Path: lib + q, Want: 200}, "course-admin", "other-admin")
+	roles(Case{Name: "admin/gradebook-csv", Method: "GET", Path: "/api/admin/worksheets/gradebook.csv" + q, Want: 200}, "course-admin")
+	roles(Case{Name: "admin/gradebook-speed", Method: "GET", Path: "/api/admin/worksheets/gradebook/reading-speed" + q, Want: 200}, "course-admin")
+	roles(Case{Name: "admin/gradebook-cell", Method: "GET", Path: fmt.Sprintf("%s/students/%s%s", sheet, paid, q), Want: 200}, "course-admin")
+	var itemID int
+	roles(Case{Name: "admin-write/worksheet-item-save", Method: "PUT", Want: 200,
+		Prepare: func(t *testing.T) any {
+			var body map[string]any
+			itemID, body = editorItemBody(t, f.draftSheet.ID)
+			return body
+		},
+		PreparePath: func(t *testing.T) string { return fmt.Sprintf("%s/items/%d", draft, itemID) }}, "course-admin")
+	var revID int
+	roles(Case{Name: "admin-write/worksheet-restore", Method: "POST", Want: 200,
+		Prepare: func(t *testing.T) any {
+			var version int
+			revID, version = snapshotRevision(t, f.draftSheet.ID, f.sheetAdmin)
+			return map[string]any{"version": version}
+		},
+		PreparePath: func(t *testing.T) string { return fmt.Sprintf("%s/revisions/%d/restore", draft, revID) }}, "course-admin")
+	roles(Case{Name: "admin-write/worksheet-import", Method: "POST", Path: "/api/admin/worksheets/import" + q,
+		Want: http.StatusCreated, Body: worksheetImportBody(c)}, "super-admin")
+	roles(Case{Name: "admin-write/worksheet-quick-entry", Method: "POST", Path: draft + "/quick-entry", Want: 200,
+		Body: map[string]any{"text": "= Answer each question with a full sentence.", "version": 1, "confirm": true}}, "super-admin")
+	roles(Case{Name: "admin-write/worksheet-copy", Method: "POST", Path: draft + "/copy", Want: 200,
+		Body: map[string]any{"code": "30.1", "courseId": c}}, "super-admin")
+
+	// Editor (W9).
+	roles(Case{Name: "admin-write/worksheet-create", Method: "POST", Path: courseWS + "/worksheets", Want: 200,
+		Body: map[string]any{"code": "32.1", "title": "New sheet", "languageCode": "he", "expectedPoints": 20}})
+	roles(Case{Name: "admin-write/worksheet-sheet-save", Method: "PUT", Path: draft, Want: 200,
+		Prepare: func(t *testing.T) any {
+			doc, err := ws.LoadEditor(context.Background(), f.draftSheet.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc.Worksheet.Title = "Renamed"
+			return doc.Worksheet
+		}})
+	roles(Case{Name: "admin-write/worksheet-item-create", Method: "POST", Path: draft + "/items", Want: 200,
+		Body: map[string]any{"version": 1, "type": "instruction"}})
+	roles(Case{Name: "admin-write/worksheet-reorder", Method: "POST", Path: draft + "/reorder", Want: 200,
+		Prepare: func(t *testing.T) any {
+			items, err := ws.ListItems(context.Background(), f.draftSheet.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []int
+			for _, it := range items {
+				if it.ParentID == nil {
+					ids = append(ids, it.ID)
+				}
+			}
+			slices.Reverse(ids)
+			return map[string]any{"version": 1, "parentId": nil, "itemIds": ids}
+		}})
+	roles(Case{Name: "admin-write/worksheet-publish", Method: "POST", Path: draft + "/publish", Want: 200,
+		Body: map[string]any{"version": 1}})
+	tryPath := fmt.Sprintf("%s/items/%d", sheet, f.sheet.ResponseItemID)
+	roles(Case{Name: "admin-write/worksheet-try", Method: "POST", Path: tryPath + "/try", Want: 200,
+		Body: map[string]any{"value": map[string]any{"text": "bah"}}})
+	roles(Case{Name: "admin-write/worksheet-suggest", Method: "POST", Path: tryPath + "/suggest", Want: 200})
+	roles(Case{Name: "admin/worksheet-item-templates", Method: "GET", Path: courseWS + "/item-templates", Want: 200})
+	roles(Case{Name: "admin-write/worksheet-item-template-save", Method: "POST", Path: courseWS + "/item-templates", Want: 200,
+		Body: map[string]any{"name": "Short answer", "body": map[string]any{"type": "response"}}})
+
+	// Templates and copies (W10).
+	roles(Case{Name: "admin/worksheet-templates", Method: "GET", Path: courseWS + "/worksheet-templates", Want: 200})
+	roles(Case{Name: "admin-write/worksheet-template-save", Method: "POST", Path: courseWS + "/worksheet-templates", Want: 200,
+		Body: map[string]any{"kind": "worksheet", "name": "weekly-z", "body": map[string]any{"text": "= Read the story."}}})
+	fromTemplate := courseWS + "/worksheets/from-template"
+	roles(Case{Name: "admin-write/worksheet-from-template", Method: "POST", Path: fromTemplate, Want: 200,
+		Body: map[string]any{"name": "weekly-b", "code": "31.1", "title": "From a template"}})
+	cs = append(cs,
+		Case{Name: "admin-write/worksheet-from-template/course-admin/language", Method: "POST", Path: fromTemplate,
+			As: f.sheetAdmin, Mutates: true, Want: 200,
+			Body: map[string]any{"name": "weekly-b", "code": "31.2", "title": "Greek", "language": "grc"}},
+		Case{Name: "admin-write/worksheet-from-template/course-admin/bad-language", Method: "POST", Path: fromTemplate,
+			As: f.sheetAdmin, Mutates: true, Want: http.StatusBadRequest,
+			Body: map[string]any{"name": "weekly-b", "code": "31.3", "title": "Latin", "language": "la"}},
+	)
+	if f.otherAdmin != "" {
+		copySet := courseWS + "/worksheets/copy-set"
+		body := map[string]any{"destCourseId": f.otherCourse}
+		cs = append(cs,
+			Case{Name: "admin-write/worksheet-copy-set/super-admin", Method: "POST", Path: copySet,
+				As: f.super, Mutates: true, Want: 200,
+				Prepare: func(t *testing.T) any { f.recodeSheets(t, f.otherCourse); return body }},
+			// The source is its own course; the destination is not.
+			Case{Name: "admin-write/worksheet-copy-set/course-admin-foreign-dest", Method: "POST", Path: copySet,
+				As: f.sheetAdmin, Mutates: true, Want: http.StatusForbidden, Body: body},
+			Case{Name: "admin-write/worksheet-copy-set/other-admin", Method: "POST", Path: copySet,
+				As: f.otherAdmin, Mutates: true, Want: http.StatusForbidden, Body: body},
+		)
+	}
+
+	// Paradigm charts (W11). Seeded chart ids equal their course ids.
+	chart := fmt.Sprintf("%s/charts/%d", courseWS, c)
+	foreignChart := fmt.Sprintf("/api/admin/courses/%d/charts/%d", f.otherCourse, c)
+	def, key, err := ws.BuildChartFromTable("qatal", "\tאתה\nמָצָא\tמָצָאתָ")
+	if err != nil {
+		panic(err)
+	}
+	roles(Case{Name: "admin/worksheet-chart-shapes", Method: "GET", Path: "/api/admin/worksheets/chart-shapes", Want: 200}, "other-admin")
+	roles(Case{Name: "admin-write/worksheet-chart-generate", Method: "POST", Path: courseWS + "/charts/generate", Want: 200,
+		Body: map[string]any{"shape": "qatal", "table": "\tאתה\nמָצָא\tמָצָאתָ"}})
+	roles(Case{Name: "admin-write/worksheet-chart-create", Method: "POST", Path: courseWS + "/charts", Want: 200,
+		Body: map[string]any{"key": "12-new-qatal", "definition": def, "answerKey": key}})
+	roles(Case{Name: "admin/worksheet-chart", Method: "GET", Path: chart, Want: 200})
+	foreign(Case{Name: "admin/worksheet-chart", Method: "GET", Path: foreignChart})
+	seededChart := func(t *testing.T) any {
+		got, err := ws.GetChart(context.Background(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"key": got.Key, "definition": got.Definition, "answerKey": got.AnswerKey}
+	}
+	roles(Case{Name: "admin-write/worksheet-chart-update", Method: "PUT", Path: chart, Want: 200, Prepare: seededChart})
+	foreign(Case{Name: "admin-write/worksheet-chart-update", Method: "PUT", Path: foreignChart, Prepare: seededChart})
+	// A key change that takes a point from a graded chart answer.
+	var lossChart int
+	lossBody := func(confirm bool) func(t *testing.T) any {
+		return func(t *testing.T) any {
+			var body map[string]any
+			lossChart, body = chartPointLoss(t, f.sheet, paid)
+			body["confirmPointLoss"] = confirm
+			return body
+		}
+	}
+	lossPath := func(t *testing.T) string { return fmt.Sprintf("%s/charts/%d", courseWS, lossChart) }
+	cs = append(cs,
+		Case{Name: "admin-write/worksheet-chart-update/course-admin/point-loss", Method: "PUT", As: f.sheetAdmin,
+			Mutates: true, Want: http.StatusConflict, Prepare: lossBody(false), PreparePath: lossPath},
+		Case{Name: "admin-write/worksheet-chart-update/course-admin/point-loss-confirmed", Method: "PUT", As: f.sheetAdmin,
+			Mutates: true, Want: 200, Prepare: lossBody(true), PreparePath: lossPath},
+	)
+	var newChart int
+	makeChart := func(t *testing.T) any {
+		got, err := ws.CreateChart(context.Background(), ws.Chart{CourseID: c, Key: "12-delete-me", Definition: def, AnswerKey: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		newChart = got.ID
+		return nil
+	}
+	roles(Case{Name: "admin-write/worksheet-chart-delete", Method: "DELETE", Want: 200, Prepare: makeChart,
+		PreparePath: func(t *testing.T) string { return fmt.Sprintf("%s/charts/%d", courseWS, newChart) }})
+	foreign(Case{Name: "admin-write/worksheet-chart-delete", Method: "DELETE", Prepare: makeChart,
+		PreparePath: func(t *testing.T) string {
+			return fmt.Sprintf("/api/admin/courses/%d/charts/%d", f.otherCourse, newChart)
+		}})
+
+	// Library (W10). Seeded media and passage ids equal their course ids.
+	media := fmt.Sprintf("%s/media/%d", lib, c)
+	mediaBody := func(course int) map[string]any {
+		return map[string]any{"courseId": course, "name": "Puppet Story 01a", "kind": "youtube", "url": "https://video.example.test/puppet-01a-v2"}
+	}
+	roles(Case{Name: "admin-write/worksheet-media-create", Method: "POST", Path: lib + "/media", Want: 200,
+		Body: map[string]any{"courseId": c, "name": "New clip", "kind": "youtube", "url": "https://video.example.test/new"}})
+	roles(Case{Name: "admin-write/worksheet-media-update", Method: "PUT", Path: media, Want: 200, Body: mediaBody(c)})
+	foreign(Case{Name: "admin-write/worksheet-media-update", Method: "PUT", Path: media, Body: mediaBody(f.otherCourse)})
+	roles(Case{Name: "admin-write/worksheet-media-delete", Method: "DELETE", Path: media + q, Want: http.StatusNoContent})
+	foreign(Case{Name: "admin-write/worksheet-media-delete", Method: "DELETE", Path: media + oq})
+	roles(Case{Name: "admin-write/worksheet-media-match", Method: "POST", Path: lib + "/media/match", Want: 200,
+		Body: map[string]any{"courseId": c, "files": []string{"Puppet Story 01a.mp4"}}})
+	roles(Case{Name: "admin-write/worksheet-media-upload", Method: "POST", Path: media + "/upload" + q, Want: 200,
+		Body: map[string]any{"fileName": "clip.mp4"}})
+	foreign(Case{Name: "admin-write/worksheet-media-upload", Method: "POST", Path: media + "/upload" + oq,
+		Body: map[string]any{"fileName": "clip.mp4"}})
+	bucket, object, err := ws.NewMediaObject(c, c, "clip.mp4", time.Unix(1700000000, 0))
+	if err != nil {
+		panic(err)
+	}
+	roles(Case{Name: "admin-write/worksheet-media-file", Method: "POST", Path: media + "/file" + q, Want: 200,
+		Body: map[string]any{"filePath": object, "fileBucket": bucket}})
+	foreign(Case{Name: "admin-write/worksheet-media-file", Method: "POST", Path: media + "/file" + oq,
+		Body: map[string]any{"filePath": object, "fileBucket": bucket}})
+	roles(Case{Name: "admin/worksheet-media-url", Method: "GET", Path: media + "/url" + q, Want: 200})
+	foreign(Case{Name: "admin/worksheet-media-url", Method: "GET", Path: media + "/url" + oq})
+
+	passage := fmt.Sprintf("%s/passages/%d", lib, c)
+	roles(Case{Name: "admin-write/worksheet-passage-create", Method: "POST", Path: lib + "/passages", Want: 200,
+		Body: map[string]any{"courseId": c, "name": "New passage", "languageCode": "he", "text": "וַיֵּלֶךְ הַמֶּלֶךְ"}})
+	roles(Case{Name: "admin-write/worksheet-passage-update", Method: "PUT", Path: passage, Want: 200,
+		Body: map[string]any{"courseId": c, "name": "Story 01a (edited)", "languageCode": "he"}})
+	foreign(Case{Name: "admin-write/worksheet-passage-update", Method: "PUT", Path: passage,
+		Body: map[string]any{"courseId": f.otherCourse, "name": "Story 01a (edited)", "languageCode": "he"}})
+	roles(Case{Name: "admin-write/worksheet-passage-delete", Method: "DELETE", Path: passage + q, Want: http.StatusNoContent})
+	foreign(Case{Name: "admin-write/worksheet-passage-delete", Method: "DELETE", Path: passage + oq})
+
+	roles(Case{Name: "admin-write/worksheet-legend-defaults", Method: "POST", Path: lib + "/legend/defaults", Want: 200,
+		Body: map[string]any{"courseId": c}})
+	roles(Case{Name: "admin-write/worksheet-legend-create", Method: "POST", Path: lib + "/legend", Want: 200,
+		Body: map[string]any{"courseId": c, "name": "Shepherd", "kind": ws.LegendCharacter, "label": "ש", "position": 0}})
+	var legendID int
+	makeLegend := func(t *testing.T) {
+		got, err := ws.SaveLegend(context.Background(), ws.LegendEntry{CourseID: c, Name: "King", Kind: ws.LegendCharacter, Label: "מ"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		legendID = got.ID
+	}
+	legendBody := func(course int) func(t *testing.T) any {
+		return func(t *testing.T) any {
+			makeLegend(t)
+			return map[string]any{"courseId": course, "name": "King", "kind": ws.LegendCharacter, "label": "מֶ", "position": 0}
+		}
+	}
+	legendPath := func(t *testing.T) string { return fmt.Sprintf("%s/legend/%d", lib, legendID) }
+	roles(Case{Name: "admin-write/worksheet-legend-update", Method: "PUT", Want: 200, Prepare: legendBody(c), PreparePath: legendPath})
+	foreign(Case{Name: "admin-write/worksheet-legend-update", Method: "PUT", Prepare: legendBody(f.otherCourse), PreparePath: legendPath})
+	roles(Case{Name: "admin-write/worksheet-legend-delete", Method: "DELETE", Want: http.StatusNoContent,
+		Prepare:     func(t *testing.T) any { makeLegend(t); return nil },
+		PreparePath: func(t *testing.T) string { return legendPath(t) + q }})
+	foreign(Case{Name: "admin-write/worksheet-legend-delete", Method: "DELETE",
+		Prepare:     func(t *testing.T) any { makeLegend(t); return nil },
+		PreparePath: func(t *testing.T) string { return legendPath(t) + oq }})
+
+	storyLink := fmt.Sprintf("%s/worksheets/%d/story", lib, f.draftSheet.ID)
+	roles(Case{Name: "admin-write/worksheet-story-link", Method: "PUT", Path: storyLink, Want: 200,
+		Body: map[string]any{"courseId": c, "storyId": f.course1.ID, "version": 1}})
+	foreign(Case{Name: "admin-write/worksheet-story-link", Method: "PUT", Path: storyLink,
+		Body: map[string]any{"courseId": f.otherCourse, "storyId": nil, "version": 1}})
+
+	// Review (W7): a student's answer waiting for the teacher, accepted.
+	roles(Case{Name: "admin-write/worksheet-review-verdict", Method: "POST", Want: 200,
+		Path: fmt.Sprintf("/api/admin/worksheets/items/%d/review", f.sheetChild),
+		Prepare: func(t *testing.T) any {
+			if _, err := ws.CheckForStudent(context.Background(), paid, f.sheet.ID, []int{f.sheetChild},
+				[]ws.Answer{{ItemID: f.sheetChild, Value: json.RawMessage(`{"text":"the king went"}`)}}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			return map[string]any{"verdicts": []any{map[string]any{"userId": paid, "verdict": "accept", "feedback": "Good."}}}
+		}})
+	return cs
+}
+
+// recodeSheets moves the seeded worksheets of course to week 40 and up, so a
+// copy of another course's set (the same codes) has room.
+func (f *fixtures) recodeSheets(t *testing.T, course int) {
+	t.Helper()
+	ctx := context.Background()
+	for _, ref := range f.ds.Worksheets {
+		if ref.CourseID != course {
+			continue
+		}
+		sheet, err := ws.GetWorksheet(ctx, ref.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sheet.Week += 40
+		sheet.Code = fmt.Sprintf("%d.%d", sheet.Week, sheet.Part)
+		if _, err := ws.UpdateWorksheet(ctx, sheet); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// chartPointLoss adds a chart, a grid item on sheet backed by it, and the
+// student's correct answer to it, and returns the chart id and an update
+// body whose new key marks that answer wrong.
+func chartPointLoss(t *testing.T, sheet seed.WorksheetRef, student string) (int, map[string]any) {
+	t.Helper()
+	ctx := context.Background()
+	def, key, err := ws.BuildChartFromTable("custom", "lexeme\tani\tatah\nמָצָא\tמָצָאתִי\tמָצָאתָ\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart, err := ws.CreateChart(ctx, ws.Chart{CourseID: sheet.CourseID, Key: "11-loss-qatal", Definition: def, AnswerKey: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := ws.GetWorksheet(ctx, sheet.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := ws.CreateItem(ctx, ws.Item{
+		WorksheetID: sheet.ID, WorksheetVersion: current.Version,
+		Type: ws.TypeGrid, Grading: ws.GradingAuto, Points: 1,
+		Config: json.RawMessage(`{"chart_ref":{"chart_key":"11-loss-qatal","rows":["r1"]}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.CheckForStudent(ctx, student, sheet.ID, []int{item.ID}, []ws.Answer{{
+		ItemID: item.ID, Value: json.RawMessage(`{"cells":{"r1/atah":"מצאת"}}`),
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	newDef, newKey, err := ws.BuildChartFromTable("custom", "lexeme\tani\tatah\nמָצָא\tמָצָאתִי\tמְצָאתֶם\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chart.ID, map[string]any{"key": chart.Key, "definition": newDef, "answerKey": newKey}
 }
 
 // unenrolledEmails are the emails of every unenrolled student, for bulk

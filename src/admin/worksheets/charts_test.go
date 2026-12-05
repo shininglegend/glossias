@@ -128,3 +128,31 @@ func TestChartRequiresAdmin(t *testing.T) {
 		t.Fatalf("status %d", rr.Code)
 	}
 }
+
+// An update names the chart through the course in its path: a chart of
+// another course is not found, and nothing is written.
+func TestUpdateChartOfAnotherCourse(t *testing.T) {
+	h := NewHandler(slog.New(slog.DiscardHandler))
+	def, key, err := ws.BuildChart(ws.ShapeQatal, []ws.ChartVerb{{Lexeme: "מָצָא", Gloss: "find", Root: "מצא"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockDB := superAdminDB(t)
+	mockDB.StubQuery("name: LockWorksheetChart :one", [][]any{{
+		int32(9), int32(4), "07-paal-qatal", []byte(def), []byte(key),
+	}}, nil)
+
+	body, _ := json.Marshal(map[string]any{
+		"key": "07-paal-qatal", "definition": json.RawMessage(def), "answerKey": json.RawMessage(key),
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/admin/courses/3/charts/9", bytes.NewReader(body))
+	req = mux.SetURLVars(req, map[string]string{"id": "3", "chartId": "9"})
+	req = asAdmin(req)
+	rr := assertQueryBudget(t, 2, h.update, req)
+	if rr.Code != http.StatusNotFound {
+		t.Fatalf("status %d %s", rr.Code, rr.Body)
+	}
+	if n := len(mockDB.Calls("UpdateWorksheetChart")) + len(mockDB.Calls("ListLiveItemsByChart")); n != 0 {
+		t.Fatalf("%d writes or item reads after the course check", n)
+	}
+}

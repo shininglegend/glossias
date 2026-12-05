@@ -50,6 +50,9 @@ type templateApplyBody struct {
 	Chapter string `json:"chapter"`
 	Cards   string `json:"cards"`
 	Lecture string `json:"lecture"`
+	// Language is "he" or "grc". Omitted, the course's existing worksheets
+	// decide.
+	Language string `json:"language"`
 }
 
 func (h *Handler) worksheetFromTemplate(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +64,7 @@ func (h *Handler) worksheetFromTemplate(w http.ResponseWriter, r *http.Request) 
 	if !h.decode(w, r, &body) {
 		return
 	}
-	doc, err := ws.ApplyWorksheetTemplate(r.Context(), courseID, body.Name, body.Code, body.Title, ws.TemplateVars{
+	doc, err := ws.ApplyWorksheetTemplate(r.Context(), courseID, body.Name, body.Code, body.Title, body.Language, ws.TemplateVars{
 		Story: body.Story, Chapter: body.Chapter, Cards: body.Cards, Lecture: body.Lecture,
 	})
 	if h.writeErr(w, r, err) {

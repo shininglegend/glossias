@@ -412,7 +412,7 @@ SELECT $1, src.code, src.week, src.part, src.title, src.language_code,
        src.story_id, src.expected_points, 'draft', src.settings, 'copy of ' || src.code
 FROM worksheets AS src
 WHERE src.course_id = $2
-RETURNING worksheet_id, code
+RETURNING worksheet_id, course_id, code, week, part, title, language_code, story_id, expected_points, status, available_from, due_at, settings, version, source_ref, created_at, updated_at
 `
 
 type CopyCourseWorksheetsParams struct {
@@ -420,23 +420,36 @@ type CopyCourseWorksheetsParams struct {
 	SourceCourseID int32 `json:"source_course_id"`
 }
 
-type CopyCourseWorksheetsRow struct {
-	WorksheetID int32  `json:"worksheet_id"`
-	Code        string `json:"code"`
-}
-
 // A copied set starts as drafts so last term's published sheets are not opened
 // for the new course's students until the professor publishes them.
-func (q *Queries) CopyCourseWorksheets(ctx context.Context, arg CopyCourseWorksheetsParams) ([]CopyCourseWorksheetsRow, error) {
+func (q *Queries) CopyCourseWorksheets(ctx context.Context, arg CopyCourseWorksheetsParams) ([]Worksheet, error) {
 	rows, err := q.db.Query(ctx, copyCourseWorksheets, arg.DestCourseID, arg.SourceCourseID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []CopyCourseWorksheetsRow{}
+	items := []Worksheet{}
 	for rows.Next() {
-		var i CopyCourseWorksheetsRow
-		if err := rows.Scan(&i.WorksheetID, &i.Code); err != nil {
+		var i Worksheet
+		if err := rows.Scan(
+			&i.WorksheetID,
+			&i.CourseID,
+			&i.Code,
+			&i.Week,
+			&i.Part,
+			&i.Title,
+			&i.LanguageCode,
+			&i.StoryID,
+			&i.ExpectedPoints,
+			&i.Status,
+			&i.AvailableFrom,
+			&i.DueAt,
+			&i.Settings,
+			&i.Version,
+			&i.SourceRef,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -484,18 +497,19 @@ func (q *Queries) CountWorksheetScores(ctx context.Context, worksheetID int32) (
 const createImportedWorksheetItems = `-- name: CreateImportedWorksheetItems :many
 WITH input AS (
     SELECT
-        unnest($1::text[]) AS client_id,
-        unnest($2::text[]) AS parent_client_id,
-        unnest($3::int[]) AS position,
-        unnest($4::text[]) AS type,
-        unnest($5::int[]) AS schema_version,
-        unnest($6::text[]) AS config,
-        unnest($7::text[]) AS answer_key,
-        unnest($8::text[]) AS points,
-        unnest($9::text[]) AS grading,
-        unnest($10::text[]) AS review_flags,
-        unnest($11::int[]) AS passage_id,
-        unnest($12::text[]) AS graded_marks
+        unnest($1::int[]) AS worksheet_id,
+        unnest($2::text[]) AS client_id,
+        unnest($3::text[]) AS parent_client_id,
+        unnest($4::int[]) AS position,
+        unnest($5::text[]) AS type,
+        unnest($6::int[]) AS schema_version,
+        unnest($7::text[]) AS config,
+        unnest($8::text[]) AS answer_key,
+        unnest($9::text[]) AS points,
+        unnest($10::text[]) AS grading,
+        unnest($11::text[]) AS review_flags,
+        unnest($12::int[]) AS passage_id,
+        unnest($13::text[]) AS graded_marks
 ),
 parents AS (
     INSERT INTO worksheet_items (
@@ -503,7 +517,7 @@ parents AS (
         points, grading, review_flags, passage_id, graded_marks
     )
     SELECT
-        $13,
+        u.worksheet_id,
         NULL,
         u.position,
         u.type,
@@ -519,12 +533,13 @@ parents AS (
              ELSE string_to_array(u.graded_marks, ',') END
     FROM input AS u
     WHERE u.parent_client_id = ''
-    RETURNING item_id, position
+    RETURNING item_id, worksheet_id, position
 ),
 parent_map AS (
-    SELECT p.item_id, u.client_id
+    SELECT p.item_id, p.worksheet_id, u.client_id
     FROM parents AS p
-    JOIN input AS u ON u.position = p.position AND u.parent_client_id = ''
+    JOIN input AS u
+      ON u.worksheet_id = p.worksheet_id AND u.position = p.position AND u.parent_client_id = ''
 ),
 children AS (
     INSERT INTO worksheet_items (
@@ -532,7 +547,7 @@ children AS (
         points, grading, review_flags, passage_id, graded_marks
     )
     SELECT
-        $13,
+        u.worksheet_id,
         pm.item_id,
         u.position,
         u.type,
@@ -547,20 +562,22 @@ children AS (
              WHEN u.graded_marks = '' THEN '{}'::text[]
              ELSE string_to_array(u.graded_marks, ',') END
     FROM input AS u
-    JOIN parent_map AS pm ON pm.client_id = u.parent_client_id
+    JOIN parent_map AS pm ON pm.worksheet_id = u.worksheet_id AND pm.client_id = u.parent_client_id
     WHERE u.parent_client_id <> ''
-    RETURNING item_id, parent_id, position
+    RETURNING item_id, worksheet_id, parent_id, position
 )
 SELECT pm.item_id, pm.client_id
 FROM parent_map AS pm
 UNION ALL
 SELECT c.item_id, u.client_id
 FROM children AS c
-JOIN input AS u ON u.position = c.position AND u.parent_client_id <> ''
+JOIN input AS u
+  ON u.worksheet_id = c.worksheet_id AND u.position = c.position AND u.parent_client_id <> ''
 JOIN parent_map AS pm ON pm.item_id = c.parent_id AND pm.client_id = u.parent_client_id
 `
 
 type CreateImportedWorksheetItemsParams struct {
+	WorksheetIds    []int32  `json:"worksheet_ids"`
 	ClientIds       []string `json:"client_ids"`
 	ParentClientIds []string `json:"parent_client_ids"`
 	Positions       []int32  `json:"positions"`
@@ -573,7 +590,6 @@ type CreateImportedWorksheetItemsParams struct {
 	ReviewFlags     []string `json:"review_flags"`
 	PassageIds      []int32  `json:"passage_ids"`
 	GradedMarks     []string `json:"graded_marks"`
-	WorksheetID     int32    `json:"worksheet_id"`
 }
 
 type CreateImportedWorksheetItemsRow struct {
@@ -581,11 +597,14 @@ type CreateImportedWorksheetItemsRow struct {
 	ClientID interface{} `json:"client_id"`
 }
 
-// Parents and their one level of children in one round trip. parent_client_id
-// is empty for a top-level item. Positions are unique among siblings.
+// Parents and their one level of children in one round trip, for one or more
+// worksheets (worksheet_ids is per row). parent_client_id is empty for a
+// top-level item and names a parent on the same worksheet. Positions are
+// unique among siblings.
 // graded_marks '-' means no per-item override (NULL).
 func (q *Queries) CreateImportedWorksheetItems(ctx context.Context, arg CreateImportedWorksheetItemsParams) ([]CreateImportedWorksheetItemsRow, error) {
 	rows, err := q.db.Query(ctx, createImportedWorksheetItems,
+		arg.WorksheetIds,
 		arg.ClientIds,
 		arg.ParentClientIds,
 		arg.Positions,
@@ -598,7 +617,6 @@ func (q *Queries) CreateImportedWorksheetItems(ctx context.Context, arg CreateIm
 		arg.ReviewFlags,
 		arg.PassageIds,
 		arg.GradedMarks,
-		arg.WorksheetID,
 	)
 	if err != nil {
 		return nil, err
@@ -1773,41 +1791,6 @@ func (q *Queries) InsertWorksheetLegendDefaults(ctx context.Context, arg InsertW
 	return items, nil
 }
 
-const insertWorksheetReviewEvents = `-- name: InsertWorksheetReviewEvents :exec
-INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
-SELECT e.user_id, $1, $2, NULLIF(e.part_key, ''), e.event,
-       CAST(NULLIF(e.value, '') AS jsonb), NULLIF($3::text, '')
-FROM (
-    SELECT unnest($4::text[]) AS user_id,
-           unnest($5::text[]) AS part_key,
-           unnest($6::text[]) AS event,
-           unnest($7::text[]) AS value
-) AS e
-`
-
-type InsertWorksheetReviewEventsParams struct {
-	WorksheetID int32       `json:"worksheet_id"`
-	ItemID      pgtype.Int4 `json:"item_id"`
-	ActorID     string      `json:"actor_id"`
-	UserIds     []string    `json:"user_ids"`
-	PartKeys    []string    `json:"part_keys"`
-	Events      []string    `json:"events"`
-	Values      []string    `json:"values"`
-}
-
-func (q *Queries) InsertWorksheetReviewEvents(ctx context.Context, arg InsertWorksheetReviewEventsParams) error {
-	_, err := q.db.Exec(ctx, insertWorksheetReviewEvents,
-		arg.WorksheetID,
-		arg.ItemID,
-		arg.ActorID,
-		arg.UserIds,
-		arg.PartKeys,
-		arg.Events,
-		arg.Values,
-	)
-	return err
-}
-
 const itemHasResponses = `-- name: ItemHasResponses :one
 SELECT EXISTS (
     SELECT 1 FROM worksheet_responses WHERE item_id = $1
@@ -2110,7 +2093,7 @@ func (q *Queries) ListItemsWithResponses(ctx context.Context, itemIds []int32) (
 }
 
 const listLiveItemsByChart = `-- name: ListLiveItemsByChart :many
-SELECT i.item_id, i.worksheet_id, i.parent_id, i.position, i.type, i.schema_version, i.config, i.answer_key, i.points, i.grading, i.graded_marks, i.passage_id, i.review_flags, i.deleted_at FROM worksheet_items AS i
+SELECT i.item_id, i.worksheet_id, i.parent_id, i.position, i.type, i.schema_version, i.config, i.answer_key, i.points, i.grading, i.graded_marks, i.passage_id, i.review_flags, i.deleted_at, w.worksheet_id, w.course_id, w.code, w.week, w.part, w.title, w.language_code, w.story_id, w.expected_points, w.status, w.available_from, w.due_at, w.settings, w.version, w.source_ref, w.created_at, w.updated_at FROM worksheet_items AS i
 JOIN worksheets AS w ON w.worksheet_id = i.worksheet_id
 WHERE w.course_id = $1
   AND i.deleted_at IS NULL
@@ -2125,31 +2108,54 @@ type ListLiveItemsByChartParams struct {
 	ChartID  string `json:"chart_id"`
 }
 
-// Live items in the course whose config points at this chart by key or id.
-func (q *Queries) ListLiveItemsByChart(ctx context.Context, arg ListLiveItemsByChartParams) ([]WorksheetItem, error) {
+type ListLiveItemsByChartRow struct {
+	WorksheetItem WorksheetItem `json:"worksheet_item"`
+	Worksheet     Worksheet     `json:"worksheet"`
+}
+
+// Live items in the course whose config points at this chart by key or id,
+// each with its worksheet (the regrade needs the language and settings).
+func (q *Queries) ListLiveItemsByChart(ctx context.Context, arg ListLiveItemsByChartParams) ([]ListLiveItemsByChartRow, error) {
 	rows, err := q.db.Query(ctx, listLiveItemsByChart, arg.CourseID, arg.ChartKey, arg.ChartID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []WorksheetItem{}
+	items := []ListLiveItemsByChartRow{}
 	for rows.Next() {
-		var i WorksheetItem
+		var i ListLiveItemsByChartRow
 		if err := rows.Scan(
-			&i.ItemID,
-			&i.WorksheetID,
-			&i.ParentID,
-			&i.Position,
-			&i.Type,
-			&i.SchemaVersion,
-			&i.Config,
-			&i.AnswerKey,
-			&i.Points,
-			&i.Grading,
-			&i.GradedMarks,
-			&i.PassageID,
-			&i.ReviewFlags,
-			&i.DeletedAt,
+			&i.WorksheetItem.ItemID,
+			&i.WorksheetItem.WorksheetID,
+			&i.WorksheetItem.ParentID,
+			&i.WorksheetItem.Position,
+			&i.WorksheetItem.Type,
+			&i.WorksheetItem.SchemaVersion,
+			&i.WorksheetItem.Config,
+			&i.WorksheetItem.AnswerKey,
+			&i.WorksheetItem.Points,
+			&i.WorksheetItem.Grading,
+			&i.WorksheetItem.GradedMarks,
+			&i.WorksheetItem.PassageID,
+			&i.WorksheetItem.ReviewFlags,
+			&i.WorksheetItem.DeletedAt,
+			&i.Worksheet.WorksheetID,
+			&i.Worksheet.CourseID,
+			&i.Worksheet.Code,
+			&i.Worksheet.Week,
+			&i.Worksheet.Part,
+			&i.Worksheet.Title,
+			&i.Worksheet.LanguageCode,
+			&i.Worksheet.StoryID,
+			&i.Worksheet.ExpectedPoints,
+			&i.Worksheet.Status,
+			&i.Worksheet.AvailableFrom,
+			&i.Worksheet.DueAt,
+			&i.Worksheet.Settings,
+			&i.Worksheet.Version,
+			&i.Worksheet.SourceRef,
+			&i.Worksheet.CreatedAt,
+			&i.Worksheet.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -3101,6 +3107,46 @@ func (q *Queries) ListWorksheetResponsesByItem(ctx context.Context, itemID int32
 	return items, nil
 }
 
+const listWorksheetResponsesByItems = `-- name: ListWorksheetResponsesByItems :many
+SELECT user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at FROM worksheet_responses
+WHERE item_id = ANY($1::int[])
+ORDER BY item_id, user_id, part_key
+`
+
+func (q *Queries) ListWorksheetResponsesByItems(ctx context.Context, itemIds []int32) ([]WorksheetResponse, error) {
+	rows, err := q.db.Query(ctx, listWorksheetResponsesByItems, itemIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WorksheetResponse{}
+	for rows.Next() {
+		var i WorksheetResponse
+		if err := rows.Scan(
+			&i.UserID,
+			&i.ItemID,
+			&i.PartKey,
+			&i.WorksheetID,
+			&i.Value,
+			&i.State,
+			&i.VerdictSource,
+			&i.AiConfidence,
+			&i.Feedback,
+			&i.PointsAwarded,
+			&i.ChecksUsed,
+			&i.UpdatedAt,
+			&i.GradedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listWorksheetResponsesForScore = `-- name: ListWorksheetResponsesForScore :many
 SELECT r.user_id, r.item_id, r.part_key, r.worksheet_id, r.value, r.state, r.verdict_source, r.ai_confidence, r.feedback, r.points_awarded, r.checks_used, r.updated_at, r.graded_at FROM worksheet_responses r
 JOIN worksheet_items i ON i.item_id = r.item_id
@@ -3599,14 +3645,20 @@ func (q *Queries) LockWorksheet(ctx context.Context, worksheetID int32) (int32, 
 }
 
 const lockWorksheetChart = `-- name: LockWorksheetChart :one
-SELECT chart_id FROM worksheet_charts WHERE chart_id = $1 FOR UPDATE
+SELECT chart_id, course_id, chart_key, definition, answer_key FROM worksheet_charts WHERE chart_id = $1 FOR UPDATE
 `
 
-func (q *Queries) LockWorksheetChart(ctx context.Context, chartID int32) (int32, error) {
+func (q *Queries) LockWorksheetChart(ctx context.Context, chartID int32) (WorksheetChart, error) {
 	row := q.db.QueryRow(ctx, lockWorksheetChart, chartID)
-	var chart_id int32
-	err := row.Scan(&chart_id)
-	return chart_id, err
+	var i WorksheetChart
+	err := row.Scan(
+		&i.ChartID,
+		&i.CourseID,
+		&i.ChartKey,
+		&i.Definition,
+		&i.AnswerKey,
+	)
+	return i, err
 }
 
 const lockWorksheetScoresForUsers = `-- name: LockWorksheetScoresForUsers :many
@@ -3833,49 +3885,64 @@ func (q *Queries) SetWorksheetItemPositions(ctx context.Context, arg SetWorkshee
 }
 
 const setWorksheetResponseVerdicts = `-- name: SetWorksheetResponseVerdicts :exec
-UPDATE worksheet_responses AS r SET
-    state = p.state,
-    verdict_source = NULLIF(p.verdict_source, ''),
-    feedback = NULLIF(p.feedback, ''),
-    points_awarded = NULLIF(p.points, '')::numeric,
-    graded_at = now(),
-    updated_at = now()
-FROM (
-    SELECT unnest($3::text[]) AS user_id,
-           unnest($4::text[]) AS part_key,
-           unnest($5::text[]) AS state,
-           unnest($6::text[]) AS verdict_source,
-           unnest($7::text[]) AS feedback,
-           unnest($8::text[]) AS points
-) AS p
-WHERE r.worksheet_id = $1
-  AND r.item_id = $2
-  AND r.user_id = p.user_id
-  AND r.part_key = p.part_key
+WITH p AS (
+    SELECT unnest($4::text[]) AS user_id,
+           unnest($5::text[]) AS part_key,
+           unnest($6::text[]) AS state,
+           unnest($7::text[]) AS verdict_source,
+           unnest($8::text[]) AS feedback,
+           unnest($9::text[]) AS points,
+           unnest($10::text[]) AS event,
+           unnest($11::text[]) AS value
+), updated AS (
+    UPDATE worksheet_responses AS r SET
+        state = p.state,
+        verdict_source = NULLIF(p.verdict_source, ''),
+        feedback = NULLIF(p.feedback, ''),
+        points_awarded = NULLIF(p.points, '')::numeric,
+        graded_at = now(),
+        updated_at = now()
+    FROM p
+    WHERE r.worksheet_id = $1::int
+      AND r.item_id = $2::int
+      AND r.user_id = p.user_id
+      AND r.part_key = p.part_key
+)
+INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
+SELECT p.user_id, $1::int, $2::int, NULLIF(p.part_key, ''), p.event,
+       CAST(NULLIF(p.value, '') AS jsonb), NULLIF($3::text, '')
+FROM p
 `
 
 type SetWorksheetResponseVerdictsParams struct {
 	WorksheetID    int32    `json:"worksheet_id"`
 	ItemID         int32    `json:"item_id"`
+	ActorID        string   `json:"actor_id"`
 	UserIds        []string `json:"user_ids"`
 	PartKeys       []string `json:"part_keys"`
 	States         []string `json:"states"`
 	VerdictSources []string `json:"verdict_sources"`
 	Feedbacks      []string `json:"feedbacks"`
 	Points         []string `json:"points"`
+	Events         []string `json:"events"`
+	Values         []string `json:"values"`
 }
 
-// Teacher verdicts and regrades. checks_used stays put: this is not a student check.
+// Teacher verdicts and regrades, and one review event per row, in one
+// statement. checks_used stays put: this is not a student check.
 func (q *Queries) SetWorksheetResponseVerdicts(ctx context.Context, arg SetWorksheetResponseVerdictsParams) error {
 	_, err := q.db.Exec(ctx, setWorksheetResponseVerdicts,
 		arg.WorksheetID,
 		arg.ItemID,
+		arg.ActorID,
 		arg.UserIds,
 		arg.PartKeys,
 		arg.States,
 		arg.VerdictSources,
 		arg.Feedbacks,
 		arg.Points,
+		arg.Events,
+		arg.Values,
 	)
 	return err
 }
@@ -4031,7 +4098,17 @@ UPDATE worksheets SET
     source_ref = $13,
     version = version + 1,
     updated_at = now()
-WHERE worksheet_id = $1 AND version = $2
+WHERE worksheets.worksheet_id = $1 AND worksheets.version = $2
+    -- The language is fixed once students have answered: graded marks and
+    -- answer normalization depend on it. A refused change matches no row.
+    AND (
+        worksheets.language_code = $7
+        OR NOT (
+            EXISTS (SELECT 1 FROM worksheet_responses AS r WHERE r.worksheet_id = $1)
+            OR EXISTS (SELECT 1 FROM worksheet_scores AS s WHERE s.worksheet_id = $1)
+            OR EXISTS (SELECT 1 FROM worksheet_grading_log AS g WHERE g.worksheet_id = $1)
+        )
+    )
 RETURNING worksheet_id, course_id, code, week, part, title, language_code, story_id, expected_points, status, available_from, due_at, settings, version, source_ref, created_at, updated_at
 `
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -237,10 +236,7 @@ func UpdateChart(ctx context.Context, in Chart, confirm bool) (Chart, error) {
 	var saved Chart
 	var jobs []aiJob
 	err := models.WithTransaction(ctx, func(txCtx context.Context) error {
-		if _, err := queries.LockWorksheetChart(txCtx, int32(in.ID)); err != nil {
-			return dbErr(err)
-		}
-		currentRow, err := queries.GetWorksheetChart(txCtx, int32(in.ID))
+		currentRow, err := queries.LockWorksheetChart(txCtx, int32(in.ID))
 		if err != nil {
 			return dbErr(err)
 		}
@@ -270,7 +266,7 @@ func UpdateChart(ctx context.Context, in Chart, confirm bool) (Chart, error) {
 		if len(rows) == 0 || (sameJSON(current.Definition, saved.Definition) && sameJSON(current.AnswerKey, saved.AnswerKey)) {
 			return nil
 		}
-		jobs, err = regradeChartItems(txCtx, rows, confirm)
+		jobs, err = regradeChartItems(txCtx, saved, rows, confirm)
 		return err
 	})
 	if err != nil {
@@ -282,39 +278,55 @@ func UpdateChart(ctx context.Context, in Chart, confirm bool) (Chart, error) {
 	return saved, nil
 }
 
-// regradeChartItems re-grades the answered items among rows after their
-// chart changed. Losses are collected across items and refused together.
-func regradeChartItems(ctx context.Context, rows []db.WorksheetItem, confirm bool) ([]aiJob, error) {
+// regradeChartItems re-grades the answered items among rows after chart
+// changed. Losses are collected across items and refused together. The
+// items' answers are read in one query, and the rows already carry each
+// item's worksheet and the chart itself.
+func regradeChartItems(ctx context.Context, chart Chart, rows []db.ListLiveItemsByChartRow, confirm bool) ([]aiJob, error) {
 	ids := make([]int32, len(rows))
 	for i, row := range rows {
-		ids[i] = row.ItemID
+		ids[i] = row.WorksheetItem.ItemID
 	}
 	if err := queries.DeleteWorksheetAIVerdictsByItems(ctx, ids); err != nil {
 		return nil, err
 	}
-	answered, err := queries.ListItemsWithResponses(ctx, ids)
+	answerRows, err := queries.ListWorksheetResponsesByItems(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
-	sheets := map[int]Worksheet{}
+	answers, err := responsesOf(answerRows)
+	if err != nil {
+		return nil, err
+	}
+	byItem := map[int][]Response{}
+	for _, answer := range answers {
+		byItem[answer.ItemID] = append(byItem[answer.ItemID], answer)
+	}
+	known := chartIndex{byID: map[int]Chart{chart.ID: chart}, byKey: map[string]Chart{chart.Key: chart}}
 	var jobs []aiJob
 	var losses []PointLoss
 	for _, row := range rows {
-		if !slices.Contains(answered, row.ItemID) {
+		responses := byItem[int(row.WorksheetItem.ItemID)]
+		if len(responses) == 0 {
 			continue
 		}
-		item, err := toItem(row)
+		item, err := toItem(row.WorksheetItem)
 		if err != nil {
 			return nil, err
 		}
-		sheet, ok := sheets[item.WorksheetID]
-		if !ok {
-			if sheet, err = GetWorksheet(ctx, item.WorksheetID); err != nil {
-				return nil, err
-			}
-			sheets[item.WorksheetID] = sheet
+		sheet, err := toWorksheet(row.Worksheet)
+		if err != nil {
+			return nil, err
 		}
-		_, more, err := regradeItem(ctx, item, sheet, confirm, nil, "", true)
+		in := regradeInputs{responses: responses}
+		// An item that names this chart by id and another by key grades
+		// against whatever its reference resolves to, so it loads its charts.
+		if ref, ok, err := parseChartRef(item.Config); err == nil && ok {
+			if _, err := known.lookup(ref); err == nil {
+				in.charts = &known
+			}
+		}
+		_, more, err := regradeItemFrom(ctx, item, sheet, confirm, nil, "", true, in)
 		var loss *PointLossError
 		if errors.As(err, &loss) {
 			losses = append(losses, loss.Losses...)

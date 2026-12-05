@@ -27,9 +27,133 @@
     "queries": 10,
     "status": 409
   },
+  "admin-write/worksheet-chart-create/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-create/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-chart-create/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-delete/course-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-delete/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-chart-delete/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-chart-delete/super-admin/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-generate/course-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-generate/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-chart-generate/super-admin/cold": {
+    "queries": 1,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-update/course-admin/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-update/course-admin/point-loss-confirmed/cold": {
+    "queries": 15,
+    "status": 200
+  },
+  "admin-write/worksheet-chart-update/course-admin/point-loss/cold": {
+    "queries": 10,
+    "status": 409
+  },
+  "admin-write/worksheet-chart-update/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-chart-update/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-chart-update/super-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-copy-set/course-admin-foreign-dest/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-copy-set/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-copy-set/super-admin/cold": {
+    "queries": 12,
+    "status": 200
+  },
+  "admin-write/worksheet-copy/course-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin-write/worksheet-copy/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
   "admin-write/worksheet-copy/super-admin/cold": {
     "queries": 6,
     "status": 200
+  },
+  "admin-write/worksheet-create/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-create/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-create/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-from-template/course-admin/bad-language/cold": {
+    "queries": 2,
+    "status": 400
+  },
+  "admin-write/worksheet-from-template/course-admin/cold": {
+    "queries": 14,
+    "status": 200
+  },
+  "admin-write/worksheet-from-template/course-admin/language/cold": {
+    "queries": 13,
+    "status": 200
+  },
+  "admin-write/worksheet-from-template/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-from-template/super-admin/cold": {
+    "queries": 13,
+    "status": 200
+  },
+  "admin-write/worksheet-import/course-admin/cold": {
+    "queries": 8,
+    "status": 201
+  },
+  "admin-write/worksheet-import/other-admin/cold": {
+    "queries": 2,
+    "status": 403
   },
   "admin-write/worksheet-import/student-denied/cold": {
     "queries": 2,
@@ -43,6 +167,18 @@
     "queries": 7,
     "status": 201
   },
+  "admin-write/worksheet-item-create/course-admin/cold": {
+    "queries": 14,
+    "status": 200
+  },
+  "admin-write/worksheet-item-create/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-item-create/super-admin/cold": {
+    "queries": 13,
+    "status": 200
+  },
   "admin-write/worksheet-item-delete/cross-worksheet/cold": {
     "queries": 3,
     "status": 404
@@ -55,12 +191,336 @@
     "queries": 14,
     "status": 200
   },
+  "admin-write/worksheet-item-save/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-item-save/super-admin/cold": {
+    "queries": 13,
+    "status": 200
+  },
+  "admin-write/worksheet-item-template-save/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-item-template-save/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-item-template-save/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-legend-create/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-legend-create/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-legend-create/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-legend-defaults/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-legend-defaults/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-legend-defaults/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-legend-delete/course-admin/cold": {
+    "queries": 4,
+    "status": 204
+  },
+  "admin-write/worksheet-legend-delete/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-legend-delete/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-legend-delete/super-admin/cold": {
+    "queries": 3,
+    "status": 204
+  },
+  "admin-write/worksheet-legend-update/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-legend-update/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-legend-update/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-legend-update/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-media-create/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-media-create/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-media-create/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-media-delete/course-admin/cold": {
+    "queries": 4,
+    "status": 204
+  },
+  "admin-write/worksheet-media-delete/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-media-delete/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-media-delete/super-admin/cold": {
+    "queries": 3,
+    "status": 204
+  },
+  "admin-write/worksheet-media-file/course-admin/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "admin-write/worksheet-media-file/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-media-file/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-media-file/super-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-media-match/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-media-match/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-media-match/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-media-update/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-media-update/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-media-update/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-media-update/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-media-upload/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-media-upload/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-media-upload/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-media-upload/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-passage-create/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-passage-create/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-passage-create/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-passage-delete/course-admin/cold": {
+    "queries": 4,
+    "status": 204
+  },
+  "admin-write/worksheet-passage-delete/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-passage-delete/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-passage-delete/super-admin/cold": {
+    "queries": 3,
+    "status": 204
+  },
+  "admin-write/worksheet-passage-update/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-passage-update/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-passage-update/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-passage-update/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-publish/course-admin/cold": {
+    "queries": 15,
+    "status": 200
+  },
+  "admin-write/worksheet-publish/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-publish/super-admin/cold": {
+    "queries": 14,
+    "status": 200
+  },
+  "admin-write/worksheet-quick-entry/course-admin/cold": {
+    "queries": 12,
+    "status": 200
+  },
+  "admin-write/worksheet-quick-entry/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
   "admin-write/worksheet-quick-entry/super-admin/cold": {
     "queries": 11,
     "status": 200
   },
+  "admin-write/worksheet-reorder/course-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin-write/worksheet-reorder/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-reorder/super-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
   "admin-write/worksheet-restore/course-admin/cold": {
     "queries": 15,
+    "status": 200
+  },
+  "admin-write/worksheet-restore/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-restore/super-admin/cold": {
+    "queries": 14,
+    "status": 200
+  },
+  "admin-write/worksheet-review-verdict/course-admin/cold": {
+    "queries": 14,
+    "status": 200
+  },
+  "admin-write/worksheet-review-verdict/other-admin/cold": {
+    "queries": 4,
+    "status": 403
+  },
+  "admin-write/worksheet-review-verdict/super-admin/cold": {
+    "queries": 13,
+    "status": 200
+  },
+  "admin-write/worksheet-sheet-save/course-admin/cold": {
+    "queries": 11,
+    "status": 200
+  },
+  "admin-write/worksheet-sheet-save/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-sheet-save/super-admin/cold": {
+    "queries": 10,
+    "status": 200
+  },
+  "admin-write/worksheet-story-link/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-story-link/other-admin-foreign-row/cold": {
+    "queries": 4,
+    "status": 404
+  },
+  "admin-write/worksheet-story-link/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-story-link/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-suggest/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-suggest/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-suggest/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-template-save/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin-write/worksheet-template-save/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin-write/worksheet-template-save/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin-write/worksheet-try/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin-write/worksheet-try/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin-write/worksheet-try/super-admin/cold": {
+    "queries": 3,
     "status": 200
   },
   "admin/annotations-line/course-admin/cold": {
@@ -159,6 +619,22 @@
     "queries": 7,
     "status": 200
   },
+  "admin/gradebook-cell/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook-cell/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook-cell/super-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin/gradebook-cell/super-admin/warm": {
+    "queries": 6,
+    "status": 200
+  },
   "admin/gradebook-csv/course-admin/cold": {
     "queries": 7,
     "status": 200
@@ -167,12 +643,44 @@
     "queries": 7,
     "status": 200
   },
+  "admin/gradebook-csv/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook-csv/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook-csv/super-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin/gradebook-csv/super-admin/warm": {
+    "queries": 6,
+    "status": 200
+  },
   "admin/gradebook-speed/course-admin/cold": {
     "queries": 6,
     "status": 200
   },
   "admin/gradebook-speed/course-admin/warm": {
     "queries": 6,
+    "status": 200
+  },
+  "admin/gradebook-speed/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook-speed/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/gradebook-speed/super-admin/cold": {
+    "queries": 5,
+    "status": 200
+  },
+  "admin/gradebook-speed/super-admin/warm": {
+    "queries": 5,
     "status": 200
   },
   "admin/gradebook/bad-section/cold": {
@@ -327,6 +835,54 @@
     "queries": 5,
     "status": 200
   },
+  "admin/worksheet-chart-shapes/course-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-chart-shapes/course-admin/warm": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-chart-shapes/super-admin/cold": {
+    "queries": 1,
+    "status": 200
+  },
+  "admin/worksheet-chart-shapes/super-admin/warm": {
+    "queries": 1,
+    "status": 200
+  },
+  "admin/worksheet-chart/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-chart/course-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-chart/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin/worksheet-chart/other-admin-foreign-row/warm": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin/worksheet-chart/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-chart/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-chart/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-chart/super-admin/warm": {
+    "queries": 2,
+    "status": 200
+  },
   "admin/worksheet-charts/course-admin/cold": {
     "queries": 3,
     "status": 200
@@ -342,6 +898,14 @@
   "admin/worksheet-charts/other-admin/warm": {
     "queries": 2,
     "status": 403
+  },
+  "admin/worksheet-charts/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-charts/super-admin/warm": {
+    "queries": 2,
+    "status": 200
   },
   "admin/worksheet-editor/course-admin/cold": {
     "queries": 8,
@@ -367,6 +931,38 @@
     "queries": 2,
     "status": 403
   },
+  "admin/worksheet-editor/super-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/worksheet-editor/super-admin/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/worksheet-item-templates/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-item-templates/course-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-item-templates/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-item-templates/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-item-templates/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-item-templates/super-admin/warm": {
+    "queries": 2,
+    "status": 200
+  },
   "admin/worksheet-library/course-admin/cold": {
     "queries": 7,
     "status": 200
@@ -383,12 +979,68 @@
     "queries": 2,
     "status": 403
   },
+  "admin/worksheet-library/super-admin/cold": {
+    "queries": 6,
+    "status": 200
+  },
+  "admin/worksheet-library/super-admin/warm": {
+    "queries": 6,
+    "status": 200
+  },
   "admin/worksheet-list/course-admin/cold": {
     "queries": 3,
     "status": 200
   },
   "admin/worksheet-list/course-admin/warm": {
     "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-list/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-list/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-list/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-list/super-admin/warm": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-media-url/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-media-url/course-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-media-url/other-admin-foreign-row/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin/worksheet-media-url/other-admin-foreign-row/warm": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin/worksheet-media-url/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-media-url/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-media-url/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-media-url/super-admin/warm": {
+    "queries": 2,
     "status": 200
   },
   "admin/worksheet-review/course-admin/cold": {
@@ -407,12 +1059,60 @@
     "queries": 3,
     "status": 403
   },
+  "admin/worksheet-review/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-review/super-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
   "admin/worksheet-revisions/course-admin/cold": {
     "queries": 4,
     "status": 200
   },
   "admin/worksheet-revisions/course-admin/warm": {
     "queries": 4,
+    "status": 200
+  },
+  "admin/worksheet-revisions/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin/worksheet-revisions/other-admin/warm": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin/worksheet-revisions/super-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-revisions/super-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-templates/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-templates/course-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-templates/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-templates/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-templates/super-admin/cold": {
+    "queries": 2,
+    "status": 200
+  },
+  "admin/worksheet-templates/super-admin/warm": {
+    "queries": 2,
     "status": 200
   },
   "list/by-course/paid/cold": {

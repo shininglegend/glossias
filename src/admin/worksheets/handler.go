@@ -561,6 +561,8 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) bo
 		h.fail(w, http.StatusConflict, ws.ErrItemHasAnswers.Error())
 	case errors.Is(err, ws.ErrWorksheetHasAnswers):
 		h.fail(w, http.StatusConflict, ws.ErrWorksheetHasAnswers.Error())
+	case errors.Is(err, ws.ErrLanguageLocked):
+		h.fail(w, http.StatusConflict, ws.ErrLanguageLocked.Error())
 	case errors.Is(err, ws.ErrChartHasCells):
 		h.fail(w, http.StatusConflict, ws.ErrChartHasCells.Error())
 	case errors.Is(err, ws.ErrDuplicateCode):

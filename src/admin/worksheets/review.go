@@ -19,6 +19,7 @@ func (h *Handler) reviewQueue(w http.ResponseWriter, r *http.Request) {
 	if h.writeErr(w, r, err) {
 		return
 	}
+	queue.Code, queue.Title, queue.LanguageCode = sheet.Code, sheet.Title, sheet.LanguageCode
 	h.ok(w, queue)
 }
 

@@ -4,10 +4,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorItem, EditorSheet } from "~/lib/worksheets/editor";
 import {
   EditorRequestError,
+  LANGUAGE_LOCKED_ERROR,
   useWorksheetEditorApi,
   type EditorDoc,
 } from "~/services/worksheetEditorApi";
-import { CONFLICT_MESSAGE, useEditorDoc } from "./useEditorDoc";
+import {
+  CONFLICT_MESSAGE,
+  LANGUAGE_LOCKED_MESSAGE,
+  useEditorDoc,
+} from "./useEditorDoc";
 
 const fetchMock = vi.fn();
 vi.mock("~/lib/authFetch", () => ({
@@ -262,6 +267,51 @@ describe("useEditorDoc autosave", () => {
     expect(api.saveItem.mock.calls[2][2].id).toBe(11);
     expect(result.current.pointLoss).toBeNull();
     expect(result.current.status).toBe("saved");
+  });
+
+  it("puts the language back when students have answered", async () => {
+    const api = fakeApi();
+    api.load.mockResolvedValueOnce(
+      editorDoc({
+        worksheet: sheet({ settings: { graded_marks: ["gender"] } }),
+      }),
+    );
+    api.saveSheet.mockRejectedValueOnce(
+      new EditorRequestError(409, LANGUAGE_LOCKED_ERROR, {
+        languageCode: "he",
+        settings: { graded_marks: ["gender"] },
+      }),
+    );
+    const { result } = await mount(api);
+    act(() =>
+      result.current.patchSheet({
+        languageCode: "grc",
+        settings: { graded_marks: [], feedback: "on_submit" },
+      }),
+    );
+    await advance(700);
+    expect(result.current.status).toBe("error");
+    expect(result.current.conflict).toBeNull();
+    expect(result.current.error).toBe(LANGUAGE_LOCKED_MESSAGE);
+    expect(result.current.doc?.worksheet.languageCode).toBe("he");
+    expect(result.current.doc?.worksheet.settings).toEqual({
+      graded_marks: ["gender"],
+      feedback: "on_submit",
+    });
+    expect(result.current.doc?.started).toBe(1);
+    // A refused change is not retried on its own.
+    await advance(5000);
+    expect(api.saveSheet).toHaveBeenCalledTimes(1);
+    // The other sheet edits go with the next save.
+    act(() => result.current.patchSheet({ title: "Week 7b" }));
+    await advance(700);
+    expect(api.saveSheet).toHaveBeenCalledTimes(2);
+    expect(api.saveSheet.mock.calls[1][0]).toMatchObject({
+      languageCode: "he",
+      title: "Week 7b",
+      settings: { feedback: "on_submit" },
+    });
+    expect(result.current.error).toBeNull();
   });
 
   it("sends pending edits when the editor closes", async () => {

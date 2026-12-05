@@ -22,8 +22,6 @@ import (
 	"glossias/src/pkg/generated/db"
 	"glossias/src/pkg/models"
 	"glossias/src/pkg/worksheets/grading"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // ErrPointLoss is returned when a regrade or a teacher verdict would lower
@@ -71,9 +69,14 @@ type ReviewGroup struct {
 }
 
 // ReviewQueue is the pending-teacher queue for one worksheet, grouped by item.
+// Code, Title and LanguageCode let the review page label the sheet and set
+// the direction of answers without loading the editor document.
 type ReviewQueue struct {
-	WorksheetID int           `json:"worksheetId"`
-	Groups      []ReviewGroup `json:"groups"`
+	WorksheetID  int           `json:"worksheetId"`
+	Code         string        `json:"code"`
+	Title        string        `json:"title,omitempty"`
+	LanguageCode string        `json:"languageCode"`
+	Groups       []ReviewGroup `json:"groups"`
 }
 
 // ReviewVerdict is a teacher's decision on one student's answer.
@@ -182,7 +185,7 @@ func ApplyReview(ctx context.Context, actor string, itemID int, verdicts []Revie
 		// Only a key change re-grades the rest of the class. A plain
 		// verdict touches the students it names and nobody else.
 		var graded int
-		graded, jobs, err = regradeItem(txCtx, item, sheet, confirm, verdicts, actor, promoted)
+		graded, jobs, err = regradeItemFrom(txCtx, item, sheet, confirm, verdicts, actor, promoted, regradeInputs{responses: responses})
 		applied.Graded = graded
 		return err
 	})
@@ -206,9 +209,27 @@ func ApplyReview(ctx context.Context, actor string, itemID int, verdicts []Revie
 // settle uses, and the answers are read again under those locks so the plan
 // is not computed from rows another transaction has just settled.
 func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, overlays []ReviewVerdict, actor string, class bool) (int, []aiJob, error) {
-	responses, err := itemResponses(ctx, item.ID)
-	if err != nil {
-		return 0, nil, err
+	return regradeItemFrom(ctx, item, sheet, confirm, overlays, actor, class, regradeInputs{})
+}
+
+// regradeInputs are rows a caller already read in the same transaction, so
+// the regrade does not read them again.
+type regradeInputs struct {
+	// responses are the item's answers read before the score locks; they only
+	// pick the students to lock. nil reads them.
+	responses []Response
+	// charts holds every chart the item may use. nil loads them.
+	charts *chartIndex
+}
+
+// regradeItemFrom is regradeItem with rows the caller already has.
+func regradeItemFrom(ctx context.Context, item Item, sheet Worksheet, confirm bool, overlays []ReviewVerdict, actor string, class bool, in regradeInputs) (int, []aiJob, error) {
+	responses := in.responses
+	if responses == nil {
+		var err error
+		if responses, err = itemResponses(ctx, item.ID); err != nil {
+			return 0, nil, err
+		}
 	}
 	users, err := regradeCandidates(responses, overlays, class)
 	if err != nil || len(users) == 0 {
@@ -222,7 +243,7 @@ func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, 
 	if err != nil {
 		return 0, nil, err
 	}
-	plans, losses, err := planGrades(ctx, item, sheet, responses, overlays, class)
+	plans, losses, err := planGrades(ctx, item, sheet, responses, overlays, class, in.charts)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -349,7 +370,9 @@ type gradePlan struct {
 	chart *gradedChart
 }
 
-func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Response, overlays []ReviewVerdict, class bool) ([]gradePlan, []PointLoss, error) {
+// planGrades works out the new grade of each answer. known, when set, holds
+// the item's chart; nil loads it.
+func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Response, overlays []ReviewVerdict, class bool, known *chartIndex) ([]gradePlan, []PointLoss, error) {
 	byUser := map[string]Response{}
 	for _, response := range responses {
 		if response.PartKey == "" {
@@ -366,9 +389,14 @@ func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Res
 		}
 		overlay[verdict.UserID] = verdict
 	}
-	charts, err := gradingCharts(ctx, sheet.CourseID, map[int]Item{item.ID: item}, []int{item.ID})
-	if err != nil {
-		return nil, nil, err
+	var charts chartIndex
+	if known != nil {
+		charts = *known
+	} else {
+		var err error
+		if charts, err = gradingCharts(ctx, sheet.CourseID, map[int]Item{item.ID: item}, []int{item.ID}); err != nil {
+			return nil, nil, err
+		}
 	}
 	var plans []gradePlan
 	var losses []PointLoss
@@ -541,17 +569,12 @@ func writePlans(ctx context.Context, item Item, plans []gradePlan, actor string,
 			ids = append(ids, plan.userID)
 		}
 	}
+	// One statement writes the verdicts and their review events.
 	if err := queries.SetWorksheetResponseVerdicts(ctx, db.SetWorksheetResponseVerdictsParams{
-		WorksheetID: int32(item.WorksheetID), ItemID: int32(item.ID),
+		WorksheetID: int32(item.WorksheetID), ItemID: int32(item.ID), ActorID: actor,
 		UserIds: users, PartKeys: parts, States: states,
 		VerdictSources: sources, Feedbacks: feedbacks, Points: points,
-	}); err != nil {
-		return err
-	}
-	if err := queries.InsertWorksheetReviewEvents(ctx, db.InsertWorksheetReviewEventsParams{
-		WorksheetID: int32(item.WorksheetID),
-		ItemID:      pgtype.Int4{Int32: int32(item.ID), Valid: true},
-		ActorID:     actor, UserIds: users, PartKeys: parts, Events: events, Values: values,
+		Events: events, Values: values,
 	}); err != nil {
 		return err
 	}

@@ -83,7 +83,7 @@ func TestMain(m *testing.M) {
 }
 
 // fakeStorage answers the Supabase Storage calls models makes: listing
-// buckets (the startup check) and signing object URLs.
+// buckets (the startup check) and signing object read and upload URLs.
 func fakeStorage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch {
@@ -91,6 +91,8 @@ func fakeStorage(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("[]"))
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/object/sign/"):
 		fmt.Fprintf(w, `{"signedURL":%q}`, r.URL.Path+"?token=test")
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/object/upload/sign/"):
+		fmt.Fprintf(w, `{"url":%q}`, r.URL.Path+"?token=test")
 	default:
 		http.NotFound(w, r)
 	}

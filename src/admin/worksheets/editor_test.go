@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	ws "glossias/src/pkg/worksheets"
@@ -52,6 +53,7 @@ func TestWriteErrMapsEveryWorksheetError(t *testing.T) {
 		{ws.ErrDuplicateCode, http.StatusConflict, "a worksheet with that code already exists"},
 		{&ws.PublishError{}, http.StatusBadRequest, "publish blocked"},
 		{ws.ErrConflict, http.StatusConflict, "edit conflict"},
+		{ws.ErrLanguageLocked, http.StatusConflict, ws.ErrLanguageLocked.Error()},
 	} {
 		rr := httptest.NewRecorder()
 		h.writeErr(rr, httptest.NewRequest(http.MethodGet, "/", nil), tc.err)
@@ -71,5 +73,38 @@ func TestWriteErrMapsEveryWorksheetError(t *testing.T) {
 		if _, loss := tc.err.(*ws.PointLossError); loss && string(body.Data) != `[{"userId":"s1","before":2,"after":0}]` {
 			t.Errorf("point loss data = %s", body.Data)
 		}
+	}
+}
+
+// A language change on a worksheet students have answered is refused with
+// the stored language and settings, so the editor can put them back.
+func TestSaveSheetLanguageLocked(t *testing.T) {
+	h, mock := newLibraryHandler(t)
+	// The UPDATE matches no row (it is not stubbed) and the re-read shows the
+	// same version: the language guard refused it.
+	mock.StubQuery("name: GetWorksheet :one", [][]any{testutil.WorksheetRow{ID: 10, CourseID: 3, Version: 4}.Row()}, nil)
+	body := `{"code":"7.1","week":7,"part":1,"languageCode":"grc","status":"draft","settings":{"feedback":"per_item","graded_marks":[]},"version":4}`
+	req := asAdmin(httptest.NewRequest(http.MethodPut, "/api/admin/worksheets/10", strings.NewReader(body)))
+	req = mux.SetURLVars(req, map[string]string{"id": "10"})
+	rr := httptest.NewRecorder()
+	h.saveEditorSheet(rr, req)
+	if rr.Code != http.StatusConflict {
+		t.Fatalf("status = %d body %s", rr.Code, rr.Body.String())
+	}
+	var got struct {
+		Error string `json:"error"`
+		Data  struct {
+			LanguageCode string          `json:"languageCode"`
+			Settings     json.RawMessage `json:"settings"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Error != ws.ErrLanguageLocked.Error() || got.Data.LanguageCode != "he" || len(got.Data.Settings) == 0 {
+		t.Fatalf("body = %s", rr.Body.String())
+	}
+	if n := len(mock.Calls("CreateWorksheetRevision")); n != 0 {
+		t.Fatalf("revisions = %d, want none", n)
 	}
 }

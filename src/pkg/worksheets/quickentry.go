@@ -605,8 +605,8 @@ type BuiltinTemplate struct {
 	Body string `json:"body"`
 }
 
-// BuiltinTemplates are the Hebrew weekly skeletons. A course can save its own
-// beside them.
+// BuiltinTemplates are the weekly skeletons offered in every course; their
+// starter text is Hebrew. A course can save its own beside them.
 func BuiltinTemplates() []BuiltinTemplate {
 	return []BuiltinTemplate{
 		{Name: "weekly-a", Kind: "worksheet", Body: strings.TrimSpace(`

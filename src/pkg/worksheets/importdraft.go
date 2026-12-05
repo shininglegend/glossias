@@ -577,7 +577,7 @@ func upsertImportCharts(ctx context.Context, courseID int, charts []ImportChart)
 // them, so the import revision needs no second read.
 func insertImportItems(ctx context.Context, worksheetID int, items []ImportItem, passageIDs map[string]int) ([]Item, error) {
 	p := db.CreateImportedWorksheetItemsParams{
-		WorksheetID:     int32(worksheetID),
+		WorksheetIds:    make([]int32, len(items)),
 		ClientIds:       make([]string, len(items)),
 		ParentClientIds: make([]string, len(items)),
 		Positions:       make([]int32, len(items)),
@@ -592,6 +592,7 @@ func insertImportItems(ctx context.Context, worksheetID int, items []ImportItem,
 		GradedMarks:     make([]string, len(items)),
 	}
 	for i, it := range items {
+		p.WorksheetIds[i] = int32(worksheetID)
 		p.GradedMarks[i] = marksText(nil)
 		p.ClientIds[i] = it.ClientID
 		p.ParentClientIds[i] = it.ParentClientID

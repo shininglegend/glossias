@@ -46,6 +46,10 @@ export default [
   route("admin/worksheets/rich-text", "routes/admin.worksheets.richtext.tsx"),
   route("admin/worksheets", "routes/admin.worksheets.tsx"),
   route("admin/worksheets/:id", "routes/admin.worksheets.$id.tsx"),
+  route(
+    "admin/worksheets/:id/review",
+    "routes/admin.worksheets.$id.review.tsx",
+  ),
   route("admin/users", "routes/admin.users.tsx"),
   route("admin/system", "routes/admin.system.tsx"),
 ] satisfies RouteConfig;

@@ -72,7 +72,7 @@ func TestPlanGradesRefusesToDropPoints(t *testing.T) {
 		{UserID: "up", Value: json.RawMessage(`{"text":"beta"}`), State: StateIncorrect, PointsAwarded: &zero, VerdictSource: "auto"},
 		{UserID: "down", Value: json.RawMessage(`{"text":"nope"}`), State: StateCorrect, PointsAwarded: &two, VerdictSource: "auto"},
 	}
-	plans, losses, err := planGrades(context.Background(), item, sheet, responses, nil, true)
+	plans, losses, err := planGrades(context.Background(), item, sheet, responses, nil, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestPlanGradesRefusesToDropPoints(t *testing.T) {
 
 	plans, losses, err = planGrades(context.Background(), item, sheet, responses, []ReviewVerdict{{
 		UserID: "down", Verdict: "accept", Feedback: "I'll allow it.",
-	}}, false)
+	}}, false, nil)
 	if err != nil || len(losses) != 0 {
 		t.Fatalf("teacher accept losses = %+v err=%v", losses, err)
 	}
@@ -123,7 +123,7 @@ func TestPlanGradesLeavesEarlierVerdictsAlone(t *testing.T) {
 		}
 		verdict := []ReviewVerdict{{UserID: "b", Verdict: "accept"}}
 		for _, class := range []bool{false, true} {
-			plans, losses, err := planGrades(context.Background(), item, sheet, responses, verdict, class)
+			plans, losses, err := planGrades(context.Background(), item, sheet, responses, verdict, class, nil)
 			if err != nil {
 				t.Fatalf("%s class=%v: %v", grading, class, err)
 			}

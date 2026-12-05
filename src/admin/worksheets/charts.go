@@ -79,17 +79,12 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	current, err := ws.GetChart(r.Context(), chartID)
-	if err == nil && current.CourseID != courseID {
-		err = ws.ErrNotFound
-	}
-	if h.writeErr(w, r, err) {
-		return
-	}
 	body, ok := h.chartBody(w, r)
 	if !ok {
 		return
 	}
+	// UpdateChart reads the chart under its lock and answers ErrNotFound
+	// when it belongs to another course.
 	chart, err := ws.UpdateChart(r.Context(), ws.Chart{
 		ID:         chartID,
 		CourseID:   courseID,

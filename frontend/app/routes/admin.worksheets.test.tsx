@@ -17,14 +17,19 @@ vi.mock("~/services/worksheetEditorApi", () => ({
 
 vi.mock("~/components/ui/CourseSelector", () => ({
   default: ({ onChange }: { onChange: (id: number) => void }) => (
-    <button type="button" onClick={() => onChange(2)}>
-      pick course
-    </button>
+    <>
+      <button type="button" onClick={() => onChange(2)}>
+        pick course
+      </button>
+      <button type="button" onClick={() => onChange(3)}>
+        pick course 3
+      </button>
+    </>
   ),
 }));
 
 describe("worksheet list", () => {
-  it("creates a worksheet in the chosen language and shows errors", async () => {
+  function renderList() {
     render(
       <MemoryRouter>
         <AdminWorksheets />
@@ -34,12 +39,27 @@ describe("worksheet list", () => {
     fireEvent.change(screen.getByLabelText("Code"), {
       target: { value: "1.1" },
     });
+  }
+
+  it("asks for a language in an empty course and creates in it", async () => {
+    renderList();
+    expect(
+      await screen.findByText(/This course has no worksheets yet/),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Language")).toHaveValue("");
+    expect(
+      screen.getByRole("button", { name: "New from template" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "New worksheet" }),
+    ).toBeDisabled();
+
     fireEvent.change(screen.getByLabelText("Language"), {
       target: { value: "grc" },
     });
     expect(
       screen.getByRole("button", { name: "New from template" }),
-    ).toBeDisabled();
+    ).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "New worksheet" }));
     await waitFor(() =>
       expect(api.create).toHaveBeenCalledWith(2, "1.1", "", "grc"),
@@ -49,5 +69,63 @@ describe("worksheet list", () => {
     fireEvent.click(screen.getByRole("button", { name: "New worksheet" }));
     expect(await screen.findByText("invalid: code")).toBeInTheDocument();
     expect(api.list).toHaveBeenCalledTimes(1);
+  });
+
+  it("defaults the template language to the course's worksheets", async () => {
+    api.list.mockResolvedValueOnce({
+      worksheets: [
+        {
+          id: 5,
+          courseId: 2,
+          code: "1.1",
+          week: 1,
+          part: 1,
+          languageCode: "grc",
+          status: "draft",
+          version: 1,
+          settings: {},
+        },
+      ],
+    } as never);
+    api.fromTemplate.mockResolvedValueOnce({ worksheet: { id: 12 } } as never);
+    renderList();
+    await waitFor(() =>
+      expect(screen.getByLabelText("Language")).toHaveValue("grc"),
+    );
+    expect(
+      screen.getByText("Matches this course's other worksheets."),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "New from template" }));
+    await waitFor(() =>
+      expect(api.fromTemplate).toHaveBeenCalledWith(
+        2,
+        "weekly-a",
+        "1.1",
+        "",
+        "grc",
+        { story: "", chapter: "", cards: "", lecture: "" },
+      ),
+    );
+  });
+
+  it("ignores a late list from the course picked before", async () => {
+    let answerFirst: (page: unknown) => void = () => {};
+    api.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerFirst = resolve as (page: unknown) => void;
+        }) as never,
+    );
+    renderList();
+    fireEvent.click(screen.getAllByText("pick course 3")[0]);
+    expect(
+      await screen.findByText(/This course has no worksheets yet/),
+    ).toBeInTheDocument();
+    answerFirst({
+      worksheets: [{ id: 5, courseId: 2, code: "1.1", languageCode: "grc" }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByLabelText("Language")).toHaveValue("");
+    expect(screen.queryByText("Review answers")).not.toBeInTheDocument();
   });
 });

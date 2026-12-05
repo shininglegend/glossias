@@ -29,8 +29,67 @@ export interface PointLoss {
   after: number;
 }
 
+/** One student's answer waiting on the teacher (worksheets.ReviewAnswer). */
+export interface ReviewAnswer {
+  userId: string;
+  partKey?: string;
+  value: Record<string, unknown>;
+  /** pending_teacher, or pending_ai for an AI job that never settled. */
+  state: string;
+  /** The AI's one-sentence feedback when the AI routed it here. */
+  feedback?: string;
+  aiConfidence?: number;
+  updatedAt: string;
+}
+
+/** One item and every answer in the class still waiting on it. */
+export interface ReviewGroup {
+  itemId: number;
+  position: number;
+  type: string;
+  points: number;
+  grading: string;
+  config: unknown;
+  answerKey?: unknown;
+  answers: ReviewAnswer[];
+}
+
+export interface ReviewQueue {
+  worksheetId: number;
+  code: string;
+  title?: string;
+  languageCode: string;
+  groups: ReviewGroup[];
+}
+
+/** A teacher decision on one student's answer (worksheets.ReviewVerdict). */
+export interface ReviewVerdict {
+  userId: string;
+  verdict: "accept" | "reject" | "partial";
+  feedback?: string;
+  /** Required for partial: between 0 and the item's points. */
+  points?: number;
+  /** Add this written answer to the key; needs accept. */
+  promote?: boolean;
+}
+
+export interface ReviewApplied {
+  graded: number;
+  promoted: boolean;
+}
+
 /** The 409 error of a save that would lower awarded points. */
 export const POINT_LOSS_ERROR = "confirm point loss";
+
+/** The 409 error of a language change on a worksheet students answered. */
+export const LANGUAGE_LOCKED_ERROR =
+  "students have answered this worksheet, so its language cannot change";
+
+/** The stored language and settings a refused language change returns. */
+export interface LanguageLocked {
+  languageCode?: string;
+  settings?: Record<string, unknown>;
+}
 
 /**
  * A failed editor call, with the edit conflict, the students who would lose
@@ -39,6 +98,7 @@ export const POINT_LOSS_ERROR = "confirm point loss";
 export class EditorRequestError extends WorksheetRequestError {
   conflict?: EditorConflict;
   pointLoss?: PointLoss[];
+  languageLocked?: LanguageLocked;
   checklist?: EditorChecklist;
 
   constructor(status: number, error: string, data?: unknown) {
@@ -46,6 +106,8 @@ export class EditorRequestError extends WorksheetRequestError {
     this.name = "EditorRequestError";
     if (status === 409 && error === POINT_LOSS_ERROR) {
       this.pointLoss = Array.isArray(data) ? (data as PointLoss[]) : [];
+    } else if (status === 409 && error === LANGUAGE_LOCKED_ERROR) {
+      this.languageLocked = (data as LanguageLocked | undefined) ?? {};
     } else if (status === 409) {
       this.conflict = data as EditorConflict;
     }
@@ -179,6 +241,17 @@ export function useWorksheetEditorApi() {
             body: JSON.stringify({ version, confirmPointLoss }),
           },
         ),
+      reviewQueue: (worksheetId: number) =>
+        send<ReviewQueue>(`/worksheets/${worksheetId}/review`),
+      applyReview: (
+        itemId: number,
+        verdicts: ReviewVerdict[],
+        confirmPointLoss = false,
+      ) =>
+        send<ReviewApplied>(`/worksheets/items/${itemId}/review`, {
+          method: "POST",
+          body: JSON.stringify({ confirmPointLoss, verdicts }),
+        }),
       tryAnswer: (worksheetId: number, itemId: number, value: unknown) =>
         send<{ verdict: string; feedback?: string; points: number }>(
           `/worksheets/${worksheetId}/items/${itemId}/try`,
@@ -245,6 +318,7 @@ export function useWorksheetEditorApi() {
         name: string,
         code: string,
         title: string,
+        language: string,
         vars: {
           story: string;
           chapter: string;
@@ -254,7 +328,7 @@ export function useWorksheetEditorApi() {
       ) =>
         send<EditorDoc>(`/courses/${courseId}/worksheets/from-template`, {
           method: "POST",
-          body: JSON.stringify({ name, code, title, ...vars }),
+          body: JSON.stringify({ name, code, title, language, ...vars }),
         }),
       saveTemplate: (
         courseId: number,

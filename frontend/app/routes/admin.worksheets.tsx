@@ -21,7 +21,10 @@ export default function AdminWorksheets() {
   const [sheets, setSheets] = React.useState<EditorSheet[]>([]);
   const [code, setCode] = React.useState("");
   const [title, setTitle] = React.useState("");
-  const [language, setLanguage] = React.useState("he");
+  // Empty until the teacher picks one or the course's worksheets show it:
+  // a worksheet is never silently made Hebrew.
+  const [language, setLanguage] = React.useState("");
+  const [loaded, setLoaded] = React.useState(false);
   const [template, setTemplate] = React.useState("weekly-a");
   const [story, setStory] = React.useState("");
   const [chapter, setChapter] = React.useState("");
@@ -32,18 +35,41 @@ export default function AdminWorksheets() {
 
   React.useEffect(() => {
     if (!courseId) return;
+    // A late answer for a course no longer selected must not set this
+    // course's list or default language.
+    let live = true;
     api
       .list(courseId)
-      .then((page) => setSheets(page.worksheets ?? []))
+      .then((page) => {
+        if (!live) return;
+        const rows = page.worksheets ?? [];
+        setSheets(rows);
+        setLoaded(true);
+        const known = rows.find((row) => row.languageCode)?.languageCode;
+        if (known) setLanguage((picked) => picked || known);
+      })
       .catch((err: unknown) => {
+        if (!live) return;
         setError(
           err instanceof Error ? err.message : "Could not load worksheets",
         );
       });
+    return () => {
+      live = false;
+    };
   }, [api, courseId]);
 
+  function pickCourse(id: number | undefined) {
+    setCourseId(id);
+    setSheets([]);
+    setLoaded(false);
+    setLanguage("");
+  }
+
+  const courseLanguage = sheets.find((row) => row.languageCode)?.languageCode;
+
   async function create() {
-    if (!courseId || !code.trim()) return;
+    if (!courseId || !code.trim() || !language) return;
     try {
       const sheet = await api.create(
         courseId,
@@ -60,13 +86,14 @@ export default function AdminWorksheets() {
   }
 
   async function fromTemplate() {
-    if (!courseId || !code.trim()) return;
+    if (!courseId || !code.trim() || !language) return;
     try {
       const doc = await api.fromTemplate(
         courseId,
         template,
         code.trim(),
         title.trim(),
+        language,
         { story, chapter, cards, lecture },
       );
       navigate(`/admin/worksheets/${doc.worksheet.id}`);
@@ -91,17 +118,23 @@ export default function AdminWorksheets() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">
-      <CourseSelector value={courseId} onChange={setCourseId} />
+      <CourseSelector value={courseId} onChange={pickCourse} />
       {error && <p className="text-sm text-rose-700">{error}</p>}
       <ul className="flex flex-col gap-2">
         {sheets.map((sheet) => (
-          <li key={sheet.id}>
-            <Link
-              className="block rounded-md border border-slate-200 px-3 py-2"
-              to={`/admin/worksheets/${sheet.id}`}
-            >
+          <li
+            key={sheet.id}
+            className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2"
+          >
+            <Link className="flex-1" to={`/admin/worksheets/${sheet.id}`}>
               {sheet.code} {sheet.title}{" "}
               <span className="text-slate-500">{sheet.status}</span>
+            </Link>
+            <Link
+              className="text-sm text-primary-700 underline"
+              to={`/admin/worksheets/${sheet.id}/review`}
+            >
+              Review answers
             </Link>
           </li>
         ))}
@@ -132,6 +165,9 @@ export default function AdminWorksheets() {
               value={language}
               onChange={(event) => setLanguage(event.target.value)}
             >
+              <option value="" disabled>
+                Choose a language
+              </option>
               {worksheetLanguages.map((row) => (
                 <option key={row.code} value={row.code}>
                   {row.label}
@@ -139,10 +175,23 @@ export default function AdminWorksheets() {
               ))}
             </select>
           </div>
+          {courseId && !language && loaded && (
+            <p className="text-xs text-slate-600">
+              This course has no worksheets yet. Choose the language for new
+              worksheets and templates.
+            </p>
+          )}
+          {courseId && language && courseLanguage && (
+            <p className="text-xs text-slate-600">
+              {language === courseLanguage
+                ? "Matches this course's other worksheets."
+                : "This course's other worksheets use a different language."}
+            </p>
+          )}
           <Button
             type="button"
             onClick={() => void create()}
-            disabled={!courseId}
+            disabled={!courseId || !language}
           >
             New worksheet
           </Button>
@@ -191,15 +240,10 @@ export default function AdminWorksheets() {
             type="button"
             variant="secondary"
             onClick={() => void fromTemplate()}
-            disabled={!courseId || language !== "he"}
+            disabled={!courseId || !language}
           >
             New from template
           </Button>
-          {language !== "he" && (
-            <p className="text-xs text-slate-600">
-              The weekly templates are Hebrew only.
-            </p>
-          )}
           <div>
             <Label htmlFor="dest-course">
               Copy this course's worksheets to

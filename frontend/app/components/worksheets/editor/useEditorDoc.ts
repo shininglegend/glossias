@@ -21,6 +21,9 @@ export interface PendingPointLoss {
 export const CONFLICT_MESSAGE =
   "This worksheet was changed somewhere else (another tab or another editor).";
 
+export const LANGUAGE_LOCKED_MESSAGE =
+  "Students have answered this worksheet, so its language can't change: their marks and answer checks depend on it.";
+
 const SAVE_DEBOUNCE_MS = 700;
 const RETRY_MS = 5000;
 const UNDO_DEPTH = 30;
@@ -174,6 +177,28 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
           blocked.current = true;
           setPointLoss({ itemId, losses: err.pointLoss });
           setStatus("confirm");
+          return false;
+        }
+        if (err instanceof EditorRequestError && err.languageLocked) {
+          // Put the stored language and its graded marks back; the other
+          // sheet edits stay dirty and go with the next save.
+          const locked = err.languageLocked;
+          commit((now) => ({
+            ...now,
+            started: Math.max(now.started, 1),
+            worksheet: {
+              ...now.worksheet,
+              languageCode: locked.languageCode ?? now.worksheet.languageCode,
+              settings: {
+                ...now.worksheet.settings,
+                graded_marks:
+                  locked.settings?.graded_marks ??
+                  now.worksheet.settings.graded_marks,
+              },
+            },
+          }));
+          setStatus("error");
+          setError(LANGUAGE_LOCKED_MESSAGE);
           return false;
         }
         if (err instanceof EditorRequestError && err.status === 409) {
@@ -465,6 +490,10 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     }
     if (err instanceof UnsavedEditsError) {
       setError(err.message);
+      return;
+    }
+    if (err instanceof EditorRequestError && err.languageLocked) {
+      setError(LANGUAGE_LOCKED_MESSAGE);
       return;
     }
     if (err instanceof EditorRequestError && err.status === 409) {

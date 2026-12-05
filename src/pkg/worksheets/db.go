@@ -37,6 +37,10 @@ var (
 	// ErrItemHasAnswers is returned when an item that already has answers
 	// would change type.
 	ErrItemHasAnswers = errors.New("item has student answers")
+	// ErrLanguageLocked is returned when a save would change the language of
+	// a worksheet students have answered: graded marks and answer
+	// normalization depend on it.
+	ErrLanguageLocked = errors.New("students have answered this worksheet, so its language cannot change")
 	// ErrDuplicateCode is returned when a worksheet code is already used in
 	// the course. It wraps models.ErrDuplicate.
 	ErrDuplicateCode = fmt.Errorf("%w: worksheet code", models.ErrDuplicate)

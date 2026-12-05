@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router";
 import {
   DndContext,
   PointerSensor,
@@ -40,6 +41,7 @@ import { ItemBody } from "../ItemBody";
 import { ItemInspector } from "./ItemInspector";
 import QuickEntryDialog from "./QuickEntryDialog";
 import { starterLines } from "~/lib/worksheets/quickentry";
+import { pendingStudents } from "~/lib/worksheets/review";
 import type { StudentItem } from "~/types/worksheetStudent";
 
 type Mode = "edit" | "preview" | "try";
@@ -72,6 +74,23 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     { id: number; reason: string; savedBy?: string; savedAt: string }[]
   >([]);
   useUnsavedChangesGuard(editor.unsaved);
+
+  // Answers waiting on the teacher: one indexed read, only once students
+  // have started, and a failure just hides the count.
+  const answered =
+    doc?.worksheet.status === "published" && (doc?.started ?? 0) > 0;
+  const [pendingReview, setPendingReview] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!answered) return;
+    let live = true;
+    api
+      .reviewQueue(worksheetId)
+      .then((queue) => live && setPendingReview(pendingStudents(queue.groups)))
+      .catch(() => live && setPendingReview(null));
+    return () => {
+      live = false;
+    };
+  }, [api, worksheetId, answered]);
 
   function patchItem(id: number, patch: Partial<EditorItem>) {
     patchItemContent(id, patch);
@@ -253,6 +272,13 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
         <Button type="button" size="sm" onClick={() => void publish()}>
           Publish
         </Button>
+        <Link
+          className="text-sm text-primary-700 underline"
+          to={`/admin/worksheets/${worksheetId}/review`}
+        >
+          Review answers
+          {pendingReview ? ` (${pendingReview} waiting)` : ""}
+        </Link>
         {editing && (
           <Button
             type="button"

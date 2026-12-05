@@ -115,9 +115,11 @@ func ensureDraftMedia(ctx context.Context, courseID int, drafts []QuickDraft) er
 }
 
 type insertRow struct {
-	clientID string
-	parentID string
-	item     Item
+	// worksheetID is the sheet the row goes to; insertRows fills it in.
+	worksheetID int
+	clientID    string
+	parentID    string
+	item        Item
 }
 
 func insertFlatItems(ctx context.Context, worksheetID int, items []Item) error {
@@ -141,11 +143,20 @@ func itemClient(item Item, i int) string {
 }
 
 func insertRows(ctx context.Context, worksheetID int, rows []insertRow) error {
+	for i := range rows {
+		rows[i].worksheetID = worksheetID
+	}
+	return insertSheetRows(ctx, rows)
+}
+
+// insertSheetRows stores rows for any number of worksheets in one statement.
+// A row's parentID names a row of the same worksheet.
+func insertSheetRows(ctx context.Context, rows []insertRow) error {
 	if len(rows) == 0 {
 		return nil
 	}
 	p := db.CreateImportedWorksheetItemsParams{
-		WorksheetID:     int32(worksheetID),
+		WorksheetIds:    make([]int32, len(rows)),
 		ClientIds:       make([]string, len(rows)),
 		ParentClientIds: make([]string, len(rows)),
 		Positions:       make([]int32, len(rows)),
@@ -164,6 +175,7 @@ func insertRows(ctx context.Context, worksheetID int, rows []insertRow) error {
 		if item.SchemaVersion == 0 {
 			item.SchemaVersion, _ = registry.SchemaVersion(item.Type)
 		}
+		p.WorksheetIds[i] = int32(row.worksheetID)
 		p.ClientIds[i] = row.clientID
 		p.ParentClientIds[i] = row.parentID
 		p.Positions[i] = int32(item.Position)
@@ -305,7 +317,7 @@ func CopyCourseSet(ctx context.Context, sourceCourseID, destCourseID int) ([]Wor
 		byCode := map[string]int{}
 		for _, row := range copied {
 			byCode[row.Code] = int(row.WorksheetID)
-			sheet, err := GetWorksheet(txCtx, int(row.WorksheetID))
+			sheet, err := toWorksheet(row)
 			if err != nil {
 				return err
 			}
@@ -315,7 +327,8 @@ func CopyCourseSet(ctx context.Context, sourceCourseID, destCourseID int) ([]Wor
 		if err != nil {
 			return err
 		}
-		grouped := map[string][]insertRow{}
+		// Every copied sheet's items go in one statement.
+		var rows []insertRow
 		for _, row := range listed {
 			item, err := itemFromCourseRow(row)
 			if err != nil {
@@ -333,20 +346,15 @@ func CopyCourseSet(ctx context.Context, sourceCourseID, destCourseID int) ([]Wor
 			if item.ParentID != nil {
 				parent = strconv.Itoa(*item.ParentID)
 			}
-			grouped[row.Code] = append(grouped[row.Code], insertRow{
-				clientID: strconv.Itoa(item.ID), parentID: parent, item: item,
-			})
-		}
-		for code, rows := range grouped {
-			id := byCode[code]
+			id := byCode[row.Code]
 			if id == 0 {
 				continue
 			}
-			if err := insertRows(txCtx, id, rows); err != nil {
-				return err
-			}
+			rows = append(rows, insertRow{
+				worksheetID: id, clientID: strconv.Itoa(item.ID), parentID: parent, item: item,
+			})
 		}
-		return nil
+		return insertSheetRows(txCtx, rows)
 	})
 	if err != nil {
 		return nil, err
@@ -509,9 +517,14 @@ type TemplateVars struct {
 }
 
 // ApplyWorksheetTemplate creates a draft from a builtin or saved template.
-func ApplyWorksheetTemplate(ctx context.Context, courseID int, name, code, title string, vars TemplateVars) (EditorDoc, error) {
+// language is "he" or "grc"; empty takes the language of the course's
+// existing worksheets.
+func ApplyWorksheetTemplate(ctx context.Context, courseID int, name, code, title, language string, vars TemplateVars) (EditorDoc, error) {
 	if err := ready(); err != nil {
 		return EditorDoc{}, err
+	}
+	if _, ok := languages[language]; language != "" && !ok {
+		return EditorDoc{}, fmt.Errorf("%w: language %q", ErrInvalid, language)
 	}
 	body, err := templateBody(ctx, courseID, name)
 	if err != nil {
@@ -534,9 +547,11 @@ func ApplyWorksheetTemplate(ctx context.Context, courseID int, name, code, title
 	if _, err := ParseQuickEntry(text); err != nil {
 		return EditorDoc{}, err
 	}
-	lang, err := courseLanguage(ctx, courseID)
-	if err != nil {
-		return EditorDoc{}, err
+	lang := language
+	if lang == "" {
+		if lang, err = courseLanguage(ctx, courseID); err != nil {
+			return EditorDoc{}, err
+		}
 	}
 	var doc EditorDoc
 	err = models.WithTransaction(ctx, func(txCtx context.Context) error {
@@ -558,7 +573,8 @@ func ApplyWorksheetTemplate(ctx context.Context, courseID int, name, code, title
 }
 
 // courseLanguage is the language of the course's existing worksheets, and
-// Hebrew for a course that has none yet.
+// Hebrew for a course that has none yet. Clients that know the language send
+// it instead (the template form asks when the course has no worksheets).
 func courseLanguage(ctx context.Context, courseID int) (string, error) {
 	sheets, err := ListWorksheets(ctx, courseID)
 	if err != nil {

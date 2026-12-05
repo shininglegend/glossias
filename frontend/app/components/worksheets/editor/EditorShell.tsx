@@ -36,6 +36,8 @@ import { attachMedia } from "~/lib/worksheets/mediaTools";
 import { useWorksheetLibraryApi } from "~/services/worksheetLibraryApi";
 import { ItemBody } from "../ItemBody";
 import { ItemInspector } from "./ItemInspector";
+import QuickEntryDialog from "./QuickEntryDialog";
+import { starterLines } from "~/lib/worksheets/quickentry";
 import type { StudentItem } from "~/types/worksheetStudent";
 
 type Mode = "edit" | "preview" | "try";
@@ -49,6 +51,7 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
   const [mode, setMode] = React.useState<Mode>("edit");
   const [pane, setPane] = React.useState<Pane>("canvas");
   const [menu, setMenu] = React.useState(false);
+  const [quick, setQuick] = React.useState(false);
   const [history, setHistory] = React.useState(false);
   const [revisions, setRevisions] = React.useState<
     { id: number; reason: string; savedBy?: string; savedAt: string }[]
@@ -323,6 +326,36 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
         <Button type="button" size="sm" onClick={() => void publish()}>
           Publish
         </Button>
+        {editing && (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => setQuick(true)}
+          >
+            Quick entry
+          </Button>
+        )}
+        {editing && selectedItem && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void saveItemTemplate(selectedItem)}
+          >
+            Save item template
+          </Button>
+        )}
+        {editing && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void copyThisSheet()}
+          >
+            Copy worksheet
+          </Button>
+        )}
       </div>
       {conflict && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
@@ -440,6 +473,20 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
           <ChecklistView errors={live.errors} warnings={live.warnings} />
         </section>
       </div>
+      {quick && (
+        <QuickEntryDialog
+          onClose={() => setQuick(false)}
+          onConfirm={async (text) => {
+            const next = await api.quickEntry(
+              doc.worksheet.id,
+              doc.worksheet.version,
+              text,
+            );
+            setDoc(next);
+            setStatus("saved");
+          }}
+        />
+      )}
       {menu && (
         <div
           className="fixed inset-0 z-20 flex items-start justify-center bg-black/20 p-8"
@@ -458,6 +505,20 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
                 onClick={() => void insert(entry.type)}
               >
                 {entry.label}
+              </Button>
+            ))}
+            <p className="px-3 pt-2 text-xs font-medium text-slate-500">
+              Hebrew starters
+            </p>
+            {starterLines.map((starter) => (
+              <Button
+                key={starter.label}
+                type="button"
+                variant="ghost"
+                className="w-full justify-start"
+                onClick={() => void pasteStarter(starter.text)}
+              >
+                {starter.label}
               </Button>
             ))}
           </div>
@@ -513,6 +574,56 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     const next = await api.restore(doc.worksheet.id, id, doc.worksheet.version);
     setDoc(next);
     setHistory(false);
+  }
+
+  async function pasteStarter(text: string) {
+    if (!doc) return;
+    setMenu(false);
+    try {
+      const next = await api.quickEntry(
+        doc.worksheet.id,
+        doc.worksheet.version,
+        text,
+      );
+      setDoc(next);
+      setStatus("saved");
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  async function copyThisSheet() {
+    if (!doc) return;
+    const code = window.prompt("Code for the copy");
+    if (!code?.trim()) return;
+    try {
+      const copied = await api.copySheet(
+        doc.worksheet.id,
+        code.trim(),
+        doc.worksheet.courseId,
+      );
+      window.location.assign(`/admin/worksheets/${copied.id}`);
+    } catch (err) {
+      setError(message(err));
+    }
+  }
+
+  async function saveItemTemplate(item: EditorItem) {
+    if (!doc) return;
+    const name = window.prompt("Template name");
+    if (!name?.trim()) return;
+    try {
+      await api.saveTemplate(doc.worksheet.courseId, name.trim(), {
+        type: item.type,
+        points: item.points,
+        grading: item.grading,
+        config: item.config,
+        answerKey: item.answerKey ?? null,
+      });
+      setStatus("saved");
+    } catch (err) {
+      setError(message(err));
+    }
   }
 
   async function publish() {

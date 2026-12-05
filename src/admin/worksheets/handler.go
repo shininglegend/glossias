@@ -57,6 +57,7 @@ func (h *Handler) RegisterRoutes(r *mux.Router) {
 	lib.HandleFunc("/worksheets/{id:[0-9]+}/story", h.storyLink).Methods(http.MethodPut)
 	h.registerChartRoutes(r)
 	h.registerEditorRoutes(r)
+	h.registerComposeRoutes(r)
 	r.HandleFunc("/worksheets/import", h.Import).Methods(http.MethodPost)
 	r.HandleFunc("/worksheets/{id:[0-9]+}/review", h.reviewQueue).Methods(http.MethodGet)
 	r.HandleFunc("/worksheets/items/{id:[0-9]+}/review", h.applyReview).Methods(http.MethodPost)

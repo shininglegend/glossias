@@ -276,6 +276,234 @@ func (q *Queries) CheckWorksheetResponses(ctx context.Context, arg CheckWorkshee
 	return items, nil
 }
 
+const copyCourseCharts = `-- name: CopyCourseCharts :many
+INSERT INTO worksheet_charts (course_id, chart_key, definition, answer_key)
+SELECT $1, src.chart_key, src.definition, src.answer_key
+FROM worksheet_charts AS src
+WHERE src.course_id = $2
+ON CONFLICT (course_id, chart_key) DO UPDATE
+SET definition = EXCLUDED.definition,
+    answer_key = EXCLUDED.answer_key
+RETURNING chart_id, chart_key
+`
+
+type CopyCourseChartsParams struct {
+	DestCourseID   int32 `json:"dest_course_id"`
+	SourceCourseID int32 `json:"source_course_id"`
+}
+
+type CopyCourseChartsRow struct {
+	ChartID  int32  `json:"chart_id"`
+	ChartKey string `json:"chart_key"`
+}
+
+func (q *Queries) CopyCourseCharts(ctx context.Context, arg CopyCourseChartsParams) ([]CopyCourseChartsRow, error) {
+	rows, err := q.db.Query(ctx, copyCourseCharts, arg.DestCourseID, arg.SourceCourseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CopyCourseChartsRow{}
+	for rows.Next() {
+		var i CopyCourseChartsRow
+		if err := rows.Scan(&i.ChartID, &i.ChartKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const copyCourseLegend = `-- name: CopyCourseLegend :exec
+INSERT INTO worksheet_legend (course_id, name, kind, label, media_id, position)
+SELECT $1, src.name, src.kind, src.label, dest.media_id, src.position
+FROM worksheet_legend AS src
+LEFT JOIN worksheet_media AS old ON old.media_id = src.media_id
+LEFT JOIN worksheet_media AS dest
+  ON dest.course_id = $1 AND dest.name = old.name
+WHERE src.course_id = $2
+ON CONFLICT (course_id, name) DO NOTHING
+`
+
+type CopyCourseLegendParams struct {
+	DestCourseID   int32 `json:"dest_course_id"`
+	SourceCourseID int32 `json:"source_course_id"`
+}
+
+func (q *Queries) CopyCourseLegend(ctx context.Context, arg CopyCourseLegendParams) error {
+	_, err := q.db.Exec(ctx, copyCourseLegend, arg.DestCourseID, arg.SourceCourseID)
+	return err
+}
+
+const copyCourseMedia = `-- name: CopyCourseMedia :many
+INSERT INTO worksheet_media (course_id, name, kind, url, bucket, file_path, story_id)
+SELECT $1, src.name, src.kind, src.url, src.bucket, src.file_path, src.story_id
+FROM worksheet_media AS src
+WHERE src.course_id = $2
+ON CONFLICT (course_id, name) DO UPDATE
+SET name = worksheet_media.name
+RETURNING media_id, name
+`
+
+type CopyCourseMediaParams struct {
+	DestCourseID   int32 `json:"dest_course_id"`
+	SourceCourseID int32 `json:"source_course_id"`
+}
+
+type CopyCourseMediaRow struct {
+	MediaID int32  `json:"media_id"`
+	Name    string `json:"name"`
+}
+
+func (q *Queries) CopyCourseMedia(ctx context.Context, arg CopyCourseMediaParams) ([]CopyCourseMediaRow, error) {
+	rows, err := q.db.Query(ctx, copyCourseMedia, arg.DestCourseID, arg.SourceCourseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CopyCourseMediaRow{}
+	for rows.Next() {
+		var i CopyCourseMediaRow
+		if err := rows.Scan(&i.MediaID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const copyCoursePassages = `-- name: CopyCoursePassages :many
+INSERT INTO worksheet_passages (course_id, name, story_id, lines, language_code)
+SELECT $1, src.name, src.story_id, src.lines, src.language_code
+FROM worksheet_passages AS src
+WHERE src.course_id = $2
+ON CONFLICT (course_id, name) DO UPDATE
+SET lines = EXCLUDED.lines,
+    language_code = EXCLUDED.language_code
+RETURNING passage_id, name
+`
+
+type CopyCoursePassagesParams struct {
+	DestCourseID   int32 `json:"dest_course_id"`
+	SourceCourseID int32 `json:"source_course_id"`
+}
+
+type CopyCoursePassagesRow struct {
+	PassageID int32  `json:"passage_id"`
+	Name      string `json:"name"`
+}
+
+func (q *Queries) CopyCoursePassages(ctx context.Context, arg CopyCoursePassagesParams) ([]CopyCoursePassagesRow, error) {
+	rows, err := q.db.Query(ctx, copyCoursePassages, arg.DestCourseID, arg.SourceCourseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CopyCoursePassagesRow{}
+	for rows.Next() {
+		var i CopyCoursePassagesRow
+		if err := rows.Scan(&i.PassageID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const copyCourseTemplates = `-- name: CopyCourseTemplates :many
+INSERT INTO worksheet_templates (course_id, kind, name, body)
+SELECT $1, src.kind, src.name, src.body
+FROM worksheet_templates AS src
+WHERE src.course_id = $2
+ON CONFLICT (course_id, kind, name) DO UPDATE
+SET body = EXCLUDED.body
+RETURNING template_id, kind, name
+`
+
+type CopyCourseTemplatesParams struct {
+	DestCourseID   int32 `json:"dest_course_id"`
+	SourceCourseID int32 `json:"source_course_id"`
+}
+
+type CopyCourseTemplatesRow struct {
+	TemplateID int32  `json:"template_id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+}
+
+func (q *Queries) CopyCourseTemplates(ctx context.Context, arg CopyCourseTemplatesParams) ([]CopyCourseTemplatesRow, error) {
+	rows, err := q.db.Query(ctx, copyCourseTemplates, arg.DestCourseID, arg.SourceCourseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CopyCourseTemplatesRow{}
+	for rows.Next() {
+		var i CopyCourseTemplatesRow
+		if err := rows.Scan(&i.TemplateID, &i.Kind, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const copyCourseWorksheets = `-- name: CopyCourseWorksheets :many
+INSERT INTO worksheets (
+    course_id, code, week, part, title, language_code, story_id, expected_points,
+    status, settings, source_ref
+)
+SELECT $1, src.code, src.week, src.part, src.title, src.language_code,
+       src.story_id, src.expected_points, 'draft', src.settings, 'copy of ' || src.code
+FROM worksheets AS src
+WHERE src.course_id = $2
+RETURNING worksheet_id, code
+`
+
+type CopyCourseWorksheetsParams struct {
+	DestCourseID   int32 `json:"dest_course_id"`
+	SourceCourseID int32 `json:"source_course_id"`
+}
+
+type CopyCourseWorksheetsRow struct {
+	WorksheetID int32  `json:"worksheet_id"`
+	Code        string `json:"code"`
+}
+
+// A copied set starts as drafts so last term's published sheets are not opened
+// for the new course's students until the professor publishes them.
+func (q *Queries) CopyCourseWorksheets(ctx context.Context, arg CopyCourseWorksheetsParams) ([]CopyCourseWorksheetsRow, error) {
+	rows, err := q.db.Query(ctx, copyCourseWorksheets, arg.DestCourseID, arg.SourceCourseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CopyCourseWorksheetsRow{}
+	for rows.Next() {
+		var i CopyCourseWorksheetsRow
+		if err := rows.Scan(&i.WorksheetID, &i.Code); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countLiveChildren = `-- name: CountLiveChildren :one
 SELECT COUNT(*) FROM worksheet_items
 WHERE parent_id = $1 AND deleted_at IS NULL
@@ -1660,6 +1888,68 @@ func (q *Queries) ItemHasResponses(ctx context.Context, itemID int32) (bool, err
 	var has_responses bool
 	err := row.Scan(&has_responses)
 	return has_responses, err
+}
+
+const listCourseWorksheetItems = `-- name: ListCourseWorksheetItems :many
+SELECT i.item_id, i.worksheet_id, i.parent_id, i.position, i.type, i.schema_version,
+       i.config, i.answer_key, i.points, i.grading, i.graded_marks, i.passage_id,
+       i.review_flags, w.code
+FROM worksheet_items AS i
+JOIN worksheets AS w ON w.worksheet_id = i.worksheet_id
+WHERE w.course_id = $1 AND i.deleted_at IS NULL
+ORDER BY w.week, w.part, i.parent_id NULLS FIRST, i.position, i.item_id
+`
+
+type ListCourseWorksheetItemsRow struct {
+	ItemID        int32          `json:"item_id"`
+	WorksheetID   int32          `json:"worksheet_id"`
+	ParentID      pgtype.Int4    `json:"parent_id"`
+	Position      int32          `json:"position"`
+	Type          string         `json:"type"`
+	SchemaVersion int32          `json:"schema_version"`
+	Config        []byte         `json:"config"`
+	AnswerKey     []byte         `json:"answer_key"`
+	Points        pgtype.Numeric `json:"points"`
+	Grading       string         `json:"grading"`
+	GradedMarks   []string       `json:"graded_marks"`
+	PassageID     pgtype.Int4    `json:"passage_id"`
+	ReviewFlags   []string       `json:"review_flags"`
+	Code          string         `json:"code"`
+}
+
+func (q *Queries) ListCourseWorksheetItems(ctx context.Context, courseID int32) ([]ListCourseWorksheetItemsRow, error) {
+	rows, err := q.db.Query(ctx, listCourseWorksheetItems, courseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCourseWorksheetItemsRow{}
+	for rows.Next() {
+		var i ListCourseWorksheetItemsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.WorksheetID,
+			&i.ParentID,
+			&i.Position,
+			&i.Type,
+			&i.SchemaVersion,
+			&i.Config,
+			&i.AnswerKey,
+			&i.Points,
+			&i.Grading,
+			&i.GradedMarks,
+			&i.PassageID,
+			&i.ReviewFlags,
+			&i.Code,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listGradebookItems = `-- name: ListGradebookItems :many

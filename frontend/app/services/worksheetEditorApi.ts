@@ -193,5 +193,54 @@ export function useWorksheetEditorApi() {
             : JSON.stringify(saved.body),
       };
     },
+    quickEntry: (worksheetId: number, version: number, text: string) =>
+      send<EditorDoc>(`/worksheets/${worksheetId}/quick-entry`, {
+        method: "POST",
+        body: JSON.stringify({ text, version, confirm: true }),
+      }),
+    copySheet: (worksheetId: number, code: string, courseId: number) =>
+      send<EditorSheet>(`/worksheets/${worksheetId}/copy`, {
+        method: "POST",
+        body: JSON.stringify({ code, courseId }),
+      }),
+    copySet: (courseId: number, destCourseId: number) =>
+      send<{ worksheets: EditorSheet[] }>(
+        `/courses/${courseId}/worksheets/copy-set`,
+        {
+          method: "POST",
+          body: JSON.stringify({ destCourseId }),
+        },
+      ),
+    fromTemplate: (
+      courseId: number,
+      name: string,
+      code: string,
+      title: string,
+      vars: {
+        story: string;
+        chapter: string;
+        cards: string;
+        lecture: string;
+      },
+    ) =>
+      send<EditorDoc>(`/courses/${courseId}/worksheets/from-template`, {
+        method: "POST",
+        body: JSON.stringify({ name, code, title, ...vars }),
+      }),
+    saveTemplate: (
+      courseId: number,
+      name: string,
+      body: Record<string, unknown>,
+    ) =>
+      send<unknown>(`/courses/${courseId}/worksheet-templates`, {
+        method: "POST",
+        body: JSON.stringify({
+          id: 0,
+          courseId,
+          kind: "item",
+          name,
+          body,
+        }),
+      }),
   };
 }

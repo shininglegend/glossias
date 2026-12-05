@@ -6,7 +6,15 @@ import { Card, CardContent, CardHeader } from "~/components/ui/Card";
 import Input from "~/components/ui/Input";
 import Label from "~/components/ui/Label";
 import Textarea from "~/components/ui/Textarea";
-import { useWorksheetRequest } from "~/services/worksheetRequest";
+import { pointLossMessage } from "~/components/worksheets/editor/useEditorDoc";
+import {
+  POINT_LOSS_ERROR,
+  type PointLoss,
+} from "~/services/worksheetEditorApi";
+import {
+  useWorksheetRequest,
+  WorksheetRequestError,
+} from "~/services/worksheetRequest";
 import {
   cellID,
   cellState,
@@ -155,7 +163,7 @@ export default function ChartBuilder({ courseId }: Props) {
     setHintLink("");
   }
 
-  async function onSave() {
+  async function onSave(confirmPointLoss = false) {
     if (!definition || !chartKey.trim()) {
       setError("A chart key is required");
       return;
@@ -173,12 +181,28 @@ export default function ChartBuilder({ courseId }: Props) {
           key: chartKey.trim(),
           definition,
           answerKey,
+          confirmPointLoss,
         }),
       });
       setChartId(saved.id);
       setMessage("Saved");
       await load();
     } catch (err) {
+      // A key change that lowers points students already earned is refused
+      // until the teacher confirms it.
+      if (
+        err instanceof WorksheetRequestError &&
+        err.status === 409 &&
+        err.error === POINT_LOSS_ERROR &&
+        !confirmPointLoss &&
+        window.confirm(
+          `${pointLossMessage((err.data as PointLoss[]) ?? [])} Save the chart anyway?`,
+        )
+      ) {
+        setBusy(false);
+        await onSave(true);
+        return;
+      }
       setError(err instanceof Error ? err.message : "Could not save");
     } finally {
       setBusy(false);
@@ -427,7 +451,11 @@ export default function ChartBuilder({ courseId }: Props) {
         {error && <p className="text-sm text-rose-700">{error}</p>}
         {message && <p className="text-sm text-slate-700">{message}</p>}
         <div>
-          <Button type="button" onClick={onSave} disabled={busy || !definition}>
+          <Button
+            type="button"
+            onClick={() => void onSave()}
+            disabled={busy || !definition}
+          >
             Save chart
           </Button>
         </div>

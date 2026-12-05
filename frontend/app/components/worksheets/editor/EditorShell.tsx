@@ -18,7 +18,7 @@ import Input from "~/components/ui/Input";
 import Label from "~/components/ui/Label";
 import { packs } from "~/lib/worksheets/grading/langpack";
 import {
-  checklistFor,
+  editorChecklist,
   editorCommand,
   insertMenu,
   moveItem,
@@ -33,7 +33,7 @@ import {
   useWorksheetEditorApi,
 } from "~/services/worksheetEditorApi";
 import { useUnsavedChangesGuard } from "~/hooks/useUnsavedChangesGuard";
-import { useEditorDoc } from "./useEditorDoc";
+import { pointLossMessage, useEditorDoc } from "./useEditorDoc";
 import { attachMedia } from "~/lib/worksheets/mediaTools";
 import { useWorksheetLibraryApi } from "~/services/worksheetLibraryApi";
 import { ItemBody } from "../ItemBody";
@@ -208,7 +208,7 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     .filter((row) => row.parentId == null)
     .sort((a, b) => a.position - b.position);
   const selectedItem = doc.items.find((row) => row.id === selected) ?? null;
-  const live = checklistFor(doc.worksheet, doc.items);
+  const live = editorChecklist(doc.worksheet, doc.items, doc.checklist);
   const editing = mode === "edit";
 
   return (
@@ -301,6 +301,32 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
             onClick={() => void editor.keepMine()}
           >
             Keep mine
+          </Button>
+        </div>
+      )}
+      {editor.pointLoss && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm"
+        >
+          <span>
+            {pointLossMessage(editor.pointLoss.losses)} Students who already
+            answered would be regraded lower.
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void editor.confirmPointLoss()}
+          >
+            Save and regrade
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            onClick={() => void editor.load().catch(reportError)}
+          >
+            Discard my change
           </Button>
         </div>
       )}
@@ -513,14 +539,30 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     }
   }
 
-  async function restore(id: number) {
+  async function restore(id: number, confirmPointLoss = false) {
     try {
       const next = await run((current) =>
-        api.restore(current.worksheet.id, id, current.worksheet.version),
+        api.restore(
+          current.worksheet.id,
+          id,
+          current.worksheet.version,
+          confirmPointLoss,
+        ),
       );
       adopt(next);
       setHistory(false);
     } catch (err) {
+      if (
+        err instanceof EditorRequestError &&
+        err.pointLoss &&
+        !confirmPointLoss &&
+        window.confirm(
+          `${pointLossMessage(err.pointLoss)} Restore this version anyway?`,
+        )
+      ) {
+        await restore(id, true);
+        return;
+      }
       reportError(err);
     }
   }
@@ -581,7 +623,10 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
       setError(null);
     } catch (err) {
       if (err instanceof EditorRequestError && err.checklist) {
-        setError(err.checklist.errors.map((issue) => issue.message).join("; "));
+        const checklist = err.checklist;
+        // Keep the server's checklist so its server-only checks show below.
+        commit((now) => ({ ...now, checklist }));
+        setError(checklist.errors.map((issue) => issue.message).join("; "));
         return;
       }
       reportError(err);

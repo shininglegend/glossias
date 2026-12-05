@@ -3,11 +3,11 @@ package worksheets
 import (
 	"encoding/json"
 	"fmt"
+	"glossias/src/pkg/testutil"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	ws "glossias/src/pkg/worksheets"
 
@@ -19,12 +19,7 @@ import (
 // and then soft-deleted whatever item id it was given, on any worksheet.
 func TestDeleteEditorItemFromAnotherWorksheetIsNotFound(t *testing.T) {
 	h, mock := newLibraryHandler(t)
-	now := pgtype.Timestamptz{Time: time.Unix(1_700_000_000, 0).UTC(), Valid: true}
-	mock.StubQuery("name: GetWorksheet :one", [][]any{{
-		int32(10), int32(3), "7.1", int32(7), int32(1), pgtype.Text{}, "he", pgtype.Int4{},
-		pgtype.Numeric{}, "draft", pgtype.Timestamptz{}, pgtype.Timestamptz{}, []byte(`{}`),
-		int32(4), pgtype.Text{}, now, now,
-	}}, nil)
+	mock.StubQuery("name: GetWorksheet :one", [][]any{testutil.WorksheetRow{ID: 10, CourseID: 3, Settings: `{}`, Version: 4}.Row()}, nil)
 	// Item 500 lives on worksheet 77, in another course.
 	mock.StubQuery("name: GetWorksheetItem :one", [][]any{{
 		int32(500), int32(77), pgtype.Int4{}, int32(1), "group", int32(1),

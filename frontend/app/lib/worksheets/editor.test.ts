@@ -1,8 +1,46 @@
 import { describe, expect, it } from "vitest";
 
-import { checklistFor, editorCommand, moveItem, pointTotal } from "./editor";
+import {
+  checklistFor,
+  editorChecklist,
+  editorCommand,
+  moveItem,
+  pointTotal,
+} from "./editor";
 
 describe("editor checklist", () => {
+  it("adds the server-only issues from the last server checklist", () => {
+    const items = [
+      {
+        id: 4,
+        position: 1,
+        type: "select" as const,
+        grading: "auto",
+        points: 1,
+        config: {},
+        answerKey: { targets: [{ units: [1], text: "x" }] },
+      },
+    ];
+    const list = editorChecklist({}, items, {
+      errors: [
+        {
+          code: "select_anchor",
+          itemId: 4,
+          message: "select key no longer matches the passage",
+        },
+        {
+          code: "missing_media",
+          itemId: 99,
+          message: "media reference has no file or link",
+        },
+        { code: "missing_key", itemId: 4, message: "stale" },
+      ],
+      warnings: [],
+    });
+    // The deleted item's issue and the locally computed code are dropped.
+    expect(list.errors.map((issue) => issue.code)).toEqual(["select_anchor"]);
+  });
+
   it("blocks a missing key and an empty group, and warns on the point total", () => {
     const list = checklistFor({ expectedPoints: 9 }, [
       {

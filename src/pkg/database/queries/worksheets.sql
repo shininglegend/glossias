@@ -298,54 +298,6 @@ SELECT chart_id, course_id, chart_key, definition
 FROM worksheet_charts WHERE course_id = $1
 ORDER BY chart_key, chart_id;
 
--- name: UpsertWorksheetResponse :one
-INSERT INTO worksheet_responses (
-    user_id, item_id, part_key, worksheet_id, value, state, checks_used
-) VALUES (
-    $1, $2, $3, $4, CAST(sqlc.arg(value)::text AS jsonb), 'saved', 0
-)
-ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    updated_at = now()
-WHERE worksheet_responses.state = 'saved'
-RETURNING *;
-
--- name: CheckWorksheetResponse :one
-UPDATE worksheet_responses SET
-    state = sqlc.arg(state),
-    verdict_source = sqlc.narg(verdict_source),
-    ai_confidence = sqlc.narg(ai_confidence),
-    feedback = sqlc.narg(feedback),
-    points_awarded = sqlc.narg(points_awarded),
-    checks_used = checks_used + 1,
-    graded_at = COALESCE(sqlc.narg(graded_at), now()),
-    updated_at = now()
-WHERE user_id = sqlc.arg(user_id)
-  AND item_id = sqlc.arg(item_id)
-  AND part_key = sqlc.arg(part_key)
-  AND checks_used < sqlc.arg(max_checks)
-RETURNING *;
-
--- name: UpsertWorksheetResponses :many
-INSERT INTO worksheet_responses (
-    user_id, item_id, part_key, worksheet_id, value, state, checks_used
-)
-SELECT @user_id, p.item_id, p.part_key, @worksheet_id, CAST(p.value AS jsonb), 'saved', 0
-FROM (
-    SELECT unnest(@item_ids::int[]) AS item_id,
-           unnest(@part_keys::text[]) AS part_key,
-           unnest(@values::text[]) AS value
-) AS p
-WHERE EXISTS (
-    SELECT 1 FROM worksheet_items i
-    WHERE i.item_id = p.item_id AND i.worksheet_id = @worksheet_id AND i.deleted_at IS NULL
-)
-ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    updated_at = now()
-WHERE worksheet_responses.state = 'saved'
-RETURNING *;
-
 -- name: CheckWorksheetResponses :many
 UPDATE worksheet_responses AS r SET
     state = p.state,
@@ -376,25 +328,11 @@ WHERE r.user_id = @user_id
   )
 RETURNING r.*;
 
--- name: GetWorksheetResponse :one
-SELECT * FROM worksheet_responses
-WHERE user_id = $1 AND item_id = $2 AND part_key = $3;
-
 -- name: ListWorksheetResponsesForUser :many
 SELECT r.* FROM worksheet_responses r
 JOIN worksheet_items i ON i.item_id = r.item_id
 WHERE r.worksheet_id = $1 AND r.user_id = $2 AND i.deleted_at IS NULL
 ORDER BY r.item_id, r.part_key;
-
--- name: ListPendingTeacherResponsesByItem :many
-SELECT * FROM worksheet_responses
-WHERE state = 'pending_teacher' AND item_id = $1
-ORDER BY updated_at, user_id;
-
--- name: ListPendingTeacherResponsesByWorksheet :many
-SELECT * FROM worksheet_responses
-WHERE state = 'pending_teacher' AND worksheet_id = $1
-ORDER BY item_id, updated_at, user_id;
 
 -- name: ListPendingTeacherQueue :many
 -- One read of the class queue: pending answers grouped later by item, with
@@ -487,35 +425,10 @@ FROM (
            unnest(@values::text[]) AS value
 ) AS e;
 
--- name: UpsertWorksheetChartCell :one
-INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    correct = EXCLUDED.correct,
-    updated_at = now()
-RETURNING *;
-
 -- name: ListWorksheetChartCells :many
 SELECT * FROM worksheet_chart_cells
 WHERE user_id = $1 AND chart_id = $2
 ORDER BY row_key, col_key;
-
--- name: UpsertWorksheetChartCells :many
-INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
-SELECT @user_id, @chart_id, p.row_key, p.col_key, p.value,
-       CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
-FROM (
-    SELECT unnest(@row_keys::text[]) AS row_key,
-           unnest(@col_keys::text[]) AS col_key,
-           unnest(@values::text[]) AS value,
-           unnest(@corrects::text[]) AS correct
-) AS p
-ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    correct = EXCLUDED.correct,
-    updated_at = now()
-RETURNING *;
 
 -- name: ListWorksheetChartsForGrading :many
 SELECT chart_id, course_id, chart_key, definition, answer_key
@@ -561,16 +474,25 @@ ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
     updated_at = now()
 RETURNING *;
 
--- name: CreateWorksheetEvent :one
-INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
-VALUES ($1, $2, $3, $4, $5, CAST(sqlc.narg(value)::text AS jsonb), $6)
-RETURNING *;
-
--- name: ListWorksheetEvents :many
-SELECT * FROM worksheet_events
-WHERE worksheet_id = $1
-ORDER BY created_at DESC, id DESC
-LIMIT $2;
+-- name: RegradeWorksheetChartCells :exec
+-- Re-marks chart cells after a regrade of the answers they came from. A cell
+-- whose value has since been overwritten (by another worksheet's grid on the
+-- same chart) is left alone.
+UPDATE worksheet_chart_cells AS c
+SET correct = CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
+FROM (
+    SELECT unnest(@user_ids::text[]) AS user_id,
+           unnest(@chart_ids::int[]) AS chart_id,
+           unnest(@row_keys::text[]) AS row_key,
+           unnest(@col_keys::text[]) AS col_key,
+           unnest(@values::text[]) AS value,
+           unnest(@corrects::text[]) AS correct
+) AS p
+WHERE c.user_id = p.user_id
+  AND c.chart_id = p.chart_id
+  AND c.row_key = p.row_key
+  AND c.col_key = p.col_key
+  AND c.value = p.value;
 
 -- name: UpsertWorksheetScore :one
 INSERT INTO worksheet_scores (
@@ -597,9 +519,6 @@ ON CONFLICT (user_id, worksheet_id) DO NOTHING;
 SELECT * FROM worksheet_scores
 WHERE user_id = $1 AND worksheet_id = $2
 FOR UPDATE;
-
--- name: ListWorksheetScoresByWorksheet :many
-SELECT * FROM worksheet_scores WHERE worksheet_id = $1 ORDER BY user_id;
 
 -- name: ListWorksheetScoresByCourse :many
 SELECT s.user_id, s.worksheet_id, s.status, s.points, s.max_points, s.pending_count,

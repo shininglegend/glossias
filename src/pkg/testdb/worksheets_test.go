@@ -17,16 +17,7 @@ import (
 func TestWorksheetModelRoundTrip(t *testing.T) {
 	f := Fresh(t)
 	ctx := context.Background()
-	var published seed.WorksheetRef
-	for _, ref := range f.Data.Worksheets {
-		if ref.CourseID == f.Data.PaidCourses[0] && ref.Status == "published" {
-			published = ref
-			break
-		}
-	}
-	if published.ID == 0 {
-		t.Fatal("no published worksheet in the seed")
-	}
+	published := findStudentSheet(t, f).ref
 	user := f.Data.Students[seed.KindPaid][0]
 
 	view, err := worksheets.LoadForStudent(ctx, published.ID, user)
@@ -206,39 +197,36 @@ func TestWorksheetGuards(t *testing.T) {
 		}
 	}
 
-	saved, err := worksheets.SaveResponse(ctx, worksheets.Response{
-		UserID: user, ItemID: published.ResponseItemID, WorksheetID: published.ID,
-		Value: json.RawMessage(`{"text":"bah"}`),
-	})
+	// The autosave/check lock the student routes run: a checked answer with
+	// no checks left cannot be overwritten by a later autosave.
+	now := time.Now()
+	item := published.ResponseItemID
+	saved, err := worksheets.AutosaveForStudent(ctx, user, published.ID, []worksheets.Answer{
+		{ItemID: item, Value: json.RawMessage(`{"text":"bah"}`)},
+	}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.ChecksUsed != 0 || saved.State != "saved" {
+	if len(saved.Saved) != 1 || saved.Saved[0].ChecksUsed != 0 || saved.Saved[0].State != worksheets.StateSaved {
 		t.Fatalf("autosave = %+v", saved)
 	}
-	checked, err := worksheets.CheckResponse(ctx, worksheets.Response{
-		UserID: user, ItemID: published.ResponseItemID, WorksheetID: published.ID,
-		State: "correct", PointsAwarded: floatPtr(1),
-	}, 1)
-	if err != nil {
+	if _, err := worksheets.CheckForStudent(ctx, user, published.ID, []int{item}, nil, now); err != nil {
 		t.Fatal(err)
 	}
-	if checked.ChecksUsed != 1 {
+	if checked := responseOf(t, user, published.ID, item); checked.ChecksUsed != 1 {
 		t.Fatalf("checks_used = %d", checked.ChecksUsed)
 	}
-	if _, err := worksheets.SaveResponse(ctx, worksheets.Response{
-		UserID: user, ItemID: published.ResponseItemID, WorksheetID: published.ID,
-		Value: json.RawMessage(`{"text":"nope"}`),
-	}); !errors.Is(err, worksheets.ErrLocked) {
-		t.Fatalf("autosave after check err = %v", err)
-	}
-	again, err := worksheets.GetResponse(ctx, user, published.ResponseItemID, "")
+	locked, err := worksheets.AutosaveForStudent(ctx, user, published.ID, []worksheets.Answer{
+		{ItemID: item, Value: json.RawMessage(`{"text":"nope"}`)},
+	}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(locked.Saved) != 0 || len(locked.Locked) != 1 || locked.Locked[0] != item {
+		t.Fatalf("autosave after check = %+v", locked)
+	}
+	again := responseOf(t, user, published.ID, item)
 	if again.ChecksUsed != 1 || strings.Contains(string(again.Value), "nope") {
 		t.Fatalf("checked answer was overwritten: %+v", again)
 	}
 }
-
-func floatPtr(v float64) *float64 { return &v }

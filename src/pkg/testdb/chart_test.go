@@ -16,16 +16,7 @@ import (
 func TestChartCellsAccumulateAcrossACheck(t *testing.T) {
 	f := Fresh(t)
 	ctx := context.Background()
-	var published seed.WorksheetRef
-	for _, ref := range f.Data.Worksheets {
-		if ref.CourseID == f.Data.PaidCourses[0] && ref.Status == "published" {
-			published = ref
-			break
-		}
-	}
-	if published.ID == 0 {
-		t.Fatal("no published worksheet")
-	}
+	published := findStudentSheet(t, f).ref
 	user := f.Data.Students[seed.KindPaid][0]
 	definition, key, err := worksheets.BuildChartFromTable("custom", "lexeme\tani\tatah\nמָצָא\tמָצָאתִי\tמָצָאתָ\n")
 	if err != nil {

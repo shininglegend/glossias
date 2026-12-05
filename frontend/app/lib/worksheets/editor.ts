@@ -98,10 +98,41 @@ export function pointTotal(items: EditorItem[]): number {
   );
 }
 
+/**
+ * Checks the server alone can run: they need the course's media, passages
+ * and charts (Go ChecklistFor). The editor shows them from the last
+ * checklist the server sent (load, publish, restore, quick entry).
+ */
+export const SERVER_ONLY_CHECKS = new Set([
+  "missing_media",
+  "missing_chart",
+  "select_anchor",
+]);
+
+/**
+ * The checklist computed locally on every edit, plus the server-only issues
+ * from the last server checklist for items that still exist.
+ */
+export function editorChecklist(
+  sheet: { expectedPoints?: number | null },
+  items: EditorItem[],
+  server: EditorChecklist | null | undefined,
+): EditorChecklist {
+  const live = checklistFor(sheet, items);
+  const ids = new Set(items.map((item) => item.id));
+  const keep = (issue: EditorIssue) =>
+    SERVER_ONLY_CHECKS.has(issue.code) &&
+    (issue.itemId == null || ids.has(issue.itemId));
+  return {
+    errors: [...live.errors, ...(server?.errors ?? []).filter(keep)],
+    warnings: [...live.warnings, ...(server?.warnings ?? []).filter(keep)],
+  };
+}
+
+/** The checks that need only the worksheet itself (see SERVER_ONLY_CHECKS). */
 export function checklistFor(
   sheet: { expectedPoints?: number | null },
   items: EditorItem[],
-  mediaIds: Set<number> | null = null,
 ): EditorChecklist {
   const errors: EditorIssue[] = [];
   const warnings: EditorIssue[] = [];
@@ -122,18 +153,6 @@ export function checklistFor(
         itemId: item.id,
         message: "auto-graded item has no answer key",
       });
-    }
-    if (mediaIds) {
-      for (const id of mediaRefs(item.config)) {
-        if (!mediaIds.has(id)) {
-          errors.push({
-            code: "missing_media",
-            itemId: item.id,
-            message: "media reference has no file or link",
-          });
-          break;
-        }
-      }
     }
     if (item.type === "group" && (children.get(item.id) ?? 0) === 0) {
       errors.push({
@@ -215,31 +234,6 @@ function chartBacked(config: Record<string, unknown>): boolean {
     (typeof ref.chart_key === "string" && ref.chart_key !== "") ||
     (typeof ref.chart_id === "number" && ref.chart_id > 0)
   );
-}
-
-function mediaRefs(value: unknown): number[] {
-  const ids: number[] = [];
-  const walk = (node: unknown) => {
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (!node || typeof node !== "object") return;
-    for (const [key, child] of Object.entries(
-      node as Record<string, unknown>,
-    )) {
-      if (
-        (key === "media_id" || key.endsWith("_media_id")) &&
-        typeof child === "number" &&
-        child > 0
-      ) {
-        ids.push(child);
-      }
-      walk(child);
-    }
-  };
-  walk(value);
-  return ids;
 }
 
 function mixes(value: unknown): boolean {

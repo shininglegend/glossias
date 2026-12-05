@@ -45,7 +45,6 @@ type Querier interface {
 	ChartHasCells(ctx context.Context, chartID int32) (bool, error)
 	// Vocabulary-related queries
 	CheckAllVocabCompleteForLineForUser(ctx context.Context, arg CheckAllVocabCompleteForLineForUserParams) (bool, error)
-	CheckWorksheetResponse(ctx context.Context, arg CheckWorksheetResponseParams) (WorksheetResponse, error)
 	CheckWorksheetResponses(ctx context.Context, arg CheckWorksheetResponsesParams) ([]WorksheetResponse, error)
 	ClearStoryGrammarPoints(ctx context.Context, storyID int32) error
 	CloseAnonymousTimeEntry(ctx context.Context, arg CloseAnonymousTimeEntryParams) error
@@ -99,7 +98,6 @@ type Querier interface {
 	CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error)
 	CreateWorksheet(ctx context.Context, arg CreateWorksheetParams) (Worksheet, error)
 	CreateWorksheetChart(ctx context.Context, arg CreateWorksheetChartParams) (WorksheetChart, error)
-	CreateWorksheetEvent(ctx context.Context, arg CreateWorksheetEventParams) (WorksheetEvent, error)
 	CreateWorksheetItem(ctx context.Context, arg CreateWorksheetItemParams) (WorksheetItem, error)
 	CreateWorksheetLegend(ctx context.Context, arg CreateWorksheetLegendParams) (WorksheetLegend, error)
 	// Worksheet module queries. JSON is bound as text and cast, because the pool
@@ -411,7 +409,6 @@ type Querier interface {
 	GetWorksheetLegend(ctx context.Context, legendID int32) (WorksheetLegend, error)
 	GetWorksheetMedia(ctx context.Context, mediaID int32) (WorksheetMedium, error)
 	GetWorksheetPassage(ctx context.Context, passageID int32) (WorksheetPassage, error)
-	GetWorksheetResponse(ctx context.Context, arg GetWorksheetResponseParams) (WorksheetResponse, error)
 	GetWorksheetRevision(ctx context.Context, revisionID int64) (WorksheetRevision, error)
 	GetWorksheetScore(ctx context.Context, arg GetWorksheetScoreParams) (WorksheetScore, error)
 	GetWorksheetScoreForUpdate(ctx context.Context, arg GetWorksheetScoreForUpdateParams) (WorksheetScore, error)
@@ -480,8 +477,6 @@ type Querier interface {
 	// An answer still pending_ai after ten minutes is shown too: its job was
 	// lost (redeploy, store failure) or no AI service is installed.
 	ListPendingTeacherQueue(ctx context.Context, worksheetID int32) ([]ListPendingTeacherQueueRow, error)
-	ListPendingTeacherResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error)
-	ListPendingTeacherResponsesByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetResponse, error)
 	ListProduceGradingPrompts(ctx context.Context) ([]ProduceGradingPrompt, error)
 	ListPublishedWorksheetsByCourse(ctx context.Context, courseID int32) ([]Worksheet, error)
 	// Duration answers for the published worksheets, one row per student per item.
@@ -503,7 +498,6 @@ type Querier interface {
 	ListWorksheetChartsForStudentByRef(ctx context.Context, arg ListWorksheetChartsForStudentByRefParams) ([]ListWorksheetChartsForStudentByRefRow, error)
 	// Stories a course owns or has linked, for the library pickers.
 	ListWorksheetCourseStories(ctx context.Context, courseID pgtype.Int4) ([]ListWorksheetCourseStoriesRow, error)
-	ListWorksheetEvents(ctx context.Context, arg ListWorksheetEventsParams) ([]WorksheetEvent, error)
 	ListWorksheetGradingLogByItem(ctx context.Context, arg ListWorksheetGradingLogByItemParams) ([]WorksheetGradingLog, error)
 	ListWorksheetGradingPrompts(ctx context.Context) ([]WorksheetGradingPrompt, error)
 	ListWorksheetItemAnswerKeys(ctx context.Context, arg ListWorksheetItemAnswerKeysParams) ([]ListWorksheetItemAnswerKeysRow, error)
@@ -522,7 +516,6 @@ type Querier interface {
 	ListWorksheetRevisions(ctx context.Context, arg ListWorksheetRevisionsParams) ([]WorksheetRevision, error)
 	ListWorksheetScoreUsers(ctx context.Context, worksheetID int32) ([]string, error)
 	ListWorksheetScoresByCourse(ctx context.Context, courseID int32) ([]ListWorksheetScoresByCourseRow, error)
-	ListWorksheetScoresByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetScore, error)
 	ListWorksheetScoresForUserInCourse(ctx context.Context, arg ListWorksheetScoresForUserInCourseParams) ([]WorksheetScore, error)
 	ListWorksheetSectionDates(ctx context.Context, worksheetID int32) ([]WorksheetSectionDate, error)
 	ListWorksheetSectionDatesForSections(ctx context.Context, arg ListWorksheetSectionDatesForSectionsParams) ([]WorksheetSectionDate, error)
@@ -550,6 +543,10 @@ type Querier interface {
 	//   2. settle: the moved rows take N, N+1, ... in their original order, all
 	//      below the still-offset values.
 	OffsetStoryAttemptsAfter(ctx context.Context, arg OffsetStoryAttemptsAfterParams) (int64, error)
+	// Re-marks chart cells after a regrade of the answers they came from. A cell
+	// whose value has since been overwritten (by another worksheet's grid on the
+	// same chart) is left alone.
+	RegradeWorksheetChartCells(ctx context.Context, arg RegradeWorksheetChartCellsParams) error
 	RemoveCourseAdmin(ctx context.Context, arg RemoveCourseAdminParams) error
 	RemoveUserFromCourse(ctx context.Context, arg RemoveUserFromCourseParams) error
 	RemoveUsersFromSiblingSections(ctx context.Context, arg RemoveUsersFromSiblingSectionsParams) error
@@ -647,11 +644,7 @@ type Querier interface {
 	UpsertTimeEntry(ctx context.Context, arg UpsertTimeEntryParams) (UserTimeTracking, error)
 	UpsertUser(ctx context.Context, arg UpsertUserParams) (UpsertUserRow, error)
 	UpsertWorksheetAIVerdict(ctx context.Context, arg UpsertWorksheetAIVerdictParams) (WorksheetAiVerdict, error)
-	UpsertWorksheetChartCell(ctx context.Context, arg UpsertWorksheetChartCellParams) (WorksheetChartCell, error)
-	UpsertWorksheetChartCells(ctx context.Context, arg UpsertWorksheetChartCellsParams) ([]WorksheetChartCell, error)
 	UpsertWorksheetChartCellsBatch(ctx context.Context, arg UpsertWorksheetChartCellsBatchParams) ([]WorksheetChartCell, error)
-	UpsertWorksheetResponse(ctx context.Context, arg UpsertWorksheetResponseParams) (WorksheetResponse, error)
-	UpsertWorksheetResponses(ctx context.Context, arg UpsertWorksheetResponsesParams) ([]WorksheetResponse, error)
 	UpsertWorksheetScore(ctx context.Context, arg UpsertWorksheetScoreParams) (WorksheetScore, error)
 	UpsertWorksheetScores(ctx context.Context, arg UpsertWorksheetScoresParams) error
 	UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWorksheetSectionDatesParams) (WorksheetSectionDate, error)

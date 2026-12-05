@@ -22,15 +22,33 @@ export interface EditorConflict {
   updatedAt?: string;
 }
 
-/** A failed editor call, with the 409 conflict or publish checklist parsed. */
+/** A student whose awarded points a regrade would lower. */
+export interface PointLoss {
+  userId: string;
+  before: number;
+  after: number;
+}
+
+/** The 409 error of a save that would lower awarded points. */
+export const POINT_LOSS_ERROR = "confirm point loss";
+
+/**
+ * A failed editor call, with the edit conflict, the students who would lose
+ * points, or the blocked publish checklist parsed.
+ */
 export class EditorRequestError extends WorksheetRequestError {
   conflict?: EditorConflict;
+  pointLoss?: PointLoss[];
   checklist?: EditorChecklist;
 
   constructor(status: number, error: string, data?: unknown) {
     super(status, error, data);
     this.name = "EditorRequestError";
-    this.conflict = status === 409 ? (data as EditorConflict) : undefined;
+    if (status === 409 && error === POINT_LOSS_ERROR) {
+      this.pointLoss = Array.isArray(data) ? (data as PointLoss[]) : [];
+    } else if (status === 409) {
+      this.conflict = data as EditorConflict;
+    }
     this.checklist =
       error === "publish blocked" ? (data as EditorChecklist) : undefined;
   }
@@ -94,11 +112,17 @@ export function useWorksheetEditorApi() {
             parentId: parentId ?? undefined,
           }),
         }),
-      saveItem: (worksheetId: number, version: number, item: EditorItem) =>
+      saveItem: (
+        worksheetId: number,
+        version: number,
+        item: EditorItem,
+        confirmPointLoss = false,
+      ) =>
         send<EditorItem>(`/worksheets/${worksheetId}/items/${item.id}`, {
           method: "PUT",
           body: JSON.stringify({
             version,
+            confirmPointLoss,
             type: item.type,
             parentId: item.parentId,
             points: item.points,
@@ -142,12 +166,17 @@ export function useWorksheetEditorApi() {
             savedAt: string;
           }[];
         }>(`/worksheets/${worksheetId}/revisions`),
-      restore: (worksheetId: number, revisionId: number, version: number) =>
+      restore: (
+        worksheetId: number,
+        revisionId: number,
+        version: number,
+        confirmPointLoss = false,
+      ) =>
         send<EditorDoc>(
           `/worksheets/${worksheetId}/revisions/${revisionId}/restore`,
           {
             method: "POST",
-            body: JSON.stringify({ version }),
+            body: JSON.stringify({ version, confirmPointLoss }),
           },
         ),
       tryAnswer: (worksheetId: number, itemId: number, value: unknown) =>

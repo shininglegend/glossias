@@ -51,8 +51,16 @@
     "queries": 3,
     "status": 403
   },
+  "admin-write/worksheet-item-save/course-admin/cold": {
+    "queries": 14,
+    "status": 200
+  },
   "admin-write/worksheet-quick-entry/super-admin/cold": {
     "queries": 11,
+    "status": 200
+  },
+  "admin-write/worksheet-restore/course-admin/cold": {
+    "queries": 15,
     "status": 200
   },
   "admin/annotations-line/course-admin/cold": {

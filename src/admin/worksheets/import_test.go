@@ -22,9 +22,9 @@ func TestImportQueryBudget(t *testing.T) {
 	mock.StubQuery("name: GetUser :one", [][]any{{
 		"admin-1", "a@example.com", "Admin", pgtype.Bool{Bool: true, Valid: true}, pgtype.Timestamp{}, pgtype.Timestamp{},
 	}}, nil)
-	mock.StubQuery("name: CreateWorksheet :one", [][]any{wsRow(9, 1, "12.1")}, nil)
+	mock.StubQuery("name: CreateWorksheet :one", [][]any{testutil.WorksheetRow{ID: 9, CourseID: 1, Code: "12.1", Week: 12, Title: "Imported", SourceRef: "fixture"}.Row()}, nil)
 	mock.StubQuery("name: CreateImportedWorksheetItems :many", [][]any{{int32(3), "i1"}}, nil)
-	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{revRow(9)}, nil)
+	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{testutil.RevisionRow(9, `{"code":"12.1"}`, "import")}, nil)
 	models.SetDB(mock)
 	ws.SetDB(mock)
 	t.Cleanup(func() {
@@ -70,31 +70,5 @@ func TestImportForbidden(t *testing.T) {
 	h.Import(rr, req)
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, body: %s", rr.Code, rr.Body.String())
-	}
-}
-
-func wsRow(id, course int32, code string) []any {
-	return []any{
-		id, course, code, int32(12), int32(1),
-		pgtype.Text{String: "Imported", Valid: true},
-		"he",
-		pgtype.Int4{},
-		pgtype.Numeric{},
-		"draft",
-		pgtype.Timestamptz{},
-		pgtype.Timestamptz{},
-		[]byte(`{"feedback":"per_item","graded_marks":[]}`),
-		int32(1),
-		pgtype.Text{String: "fixture", Valid: true},
-		pgtype.Timestamptz{},
-		pgtype.Timestamptz{},
-	}
-}
-
-func revRow(worksheetID int32) []any {
-	return []any{
-		int64(1), worksheetID, []byte(`{"code":"12.1"}`), "import",
-		pgtype.Text{String: "admin-1", Valid: true},
-		pgtype.Timestamptz{},
 	}
 }

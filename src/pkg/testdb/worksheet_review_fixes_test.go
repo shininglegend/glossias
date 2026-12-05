@@ -284,3 +284,151 @@ func TestCopyKeepsGradedMarks(t *testing.T) {
 		t.Fatal("copied response item not found")
 	}
 }
+
+// Regression: changing a chart's answer key left chart-backed answers and the
+// student's accumulated chart cells graded against the old key.
+func TestChartKeyChangeRegradesAnswersAndCells(t *testing.T) {
+	f := Fresh(t)
+	ctx := context.Background()
+	s := findStudentSheet(t, f)
+	user := f.Data.Students[seed.KindPaid][0]
+	definition, key, err := worksheets.BuildChartFromTable("custom", "lexeme\tani\tatah\nמָצָא\tמָצָאתִי\tמָצָאתָ\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart, err := worksheets.CreateChart(ctx, worksheets.Chart{
+		CourseID: s.ref.CourseID, Key: "11-test-qatal", Definition: definition, AnswerKey: key,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet, err := worksheets.GetWorksheet(ctx, s.ref.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item, err := worksheets.CreateItem(ctx, worksheets.Item{
+		WorksheetID: s.ref.ID, WorksheetVersion: sheet.Version,
+		Type: worksheets.TypeGrid, Grading: worksheets.GradingAuto, Points: 1,
+		Config: json.RawMessage(`{"chart_ref":{"chart_key":"11-test-qatal","rows":["r1"]}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worksheets.CheckForStudent(ctx, user, s.ref.ID, []int{item.ID}, []worksheets.Answer{{
+		ItemID: item.ID, Value: json.RawMessage(`{"cells":{"r1/atah":"מצאת"}}`),
+	}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if r := responseOf(t, user, s.ref.ID, item.ID); r.State != worksheets.StateCorrect {
+		t.Fatalf("before = %+v", r)
+	}
+	newDef, newKey, err := worksheets.BuildChartFromTable("custom", "lexeme\tani\tatah\nמָצָא\tמָצָאתִי\tמְצָאתֶם\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart.Definition, chart.AnswerKey = newDef, newKey
+	if _, err := worksheets.UpdateChart(ctx, chart, false); !errors.Is(err, worksheets.ErrPointLoss) {
+		t.Fatalf("unconfirmed key change err = %v, want point loss", err)
+	}
+	if _, err := worksheets.UpdateChart(ctx, chart, true); err != nil {
+		t.Fatal(err)
+	}
+	r := responseOf(t, user, s.ref.ID, item.ID)
+	if r.State != worksheets.StateIncorrect || r.PointsAwarded == nil || *r.PointsAwarded != 0 {
+		t.Fatalf("after = %+v", r)
+	}
+	cells, err := worksheets.ListChartCells(ctx, user, chart.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cells) != 1 || cells[0].Correct == nil || *cells[0].Correct {
+		t.Fatalf("cells = %+v", cells)
+	}
+}
+
+// Regression: a pending_ai answer released the key with checks still left; a
+// later "incorrect" reopened the answer and the student could paste the key.
+func TestPendingAnswerKeepsKeyHiddenWhileChecksRemain(t *testing.T) {
+	f := Fresh(t)
+	ctx := context.Background()
+	s := findStudentSheet(t, f)
+	user := f.Data.Students[seed.KindPaid][0]
+	sheet, err := worksheets.GetWorksheet(ctx, s.ref.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet.Settings = json.RawMessage(`{"feedback":"per_item","checks_per_item":2,"graded_marks":[]}`)
+	if sheet, err = worksheets.UpdateWorksheet(ctx, sheet); err != nil {
+		t.Fatal(err)
+	}
+	item, err := worksheets.GetItem(ctx, s.child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.AnswerKey = json.RawMessage(`{"accepted":["the king went to the city"]}`)
+	item.WorksheetVersion = sheet.Version
+	if _, err := worksheets.UpdateItem(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	out, err := worksheets.CheckForStudent(ctx, user, s.ref.ID, []int{s.child},
+		[]worksheets.Answer{answer(s.child, `{"text":"the king walked to the city"}`)}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := outcomeFor(t, out, s.child)
+	if o.State != worksheets.StatePendingAI || len(o.AnswerKey) != 0 {
+		t.Fatalf("check = %+v (key %s)", o, o.AnswerKey)
+	}
+	// The grader (here the teacher) says incorrect; one check is left.
+	if _, err := worksheets.ApplyReview(ctx, f.Data.SuperAdmin, s.child, []worksheets.ReviewVerdict{
+		{UserID: user, Verdict: "reject"},
+	}, false); err != nil {
+		t.Fatal(err)
+	}
+	view, err := worksheets.LoadForStudent(ctx, s.ref.ID, user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range view.Items {
+		if it.ID == s.child && len(it.AnswerKey) != 0 {
+			t.Fatalf("key released with a check left: %s", it.AnswerKey)
+		}
+	}
+}
+
+// Regression: a pending_ai answer whose job was lost (redeploy, no AI
+// service, store failure) never reached the teacher queue.
+func TestStalePendingAIJoinsTeacherQueue(t *testing.T) {
+	f := Fresh(t)
+	ctx := context.Background()
+	s := findStudentSheet(t, f)
+	user := f.Data.Students[seed.KindPaid][0]
+	if _, err := worksheets.CheckForStudent(ctx, user, s.ref.ID, []int{s.child},
+		[]worksheets.Answer{answer(s.child, `{"text":"the king went"}`)}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	inQueue := func() bool {
+		queue, err := worksheets.ListReviewQueue(ctx, s.ref.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range queue.Groups {
+			for _, a := range g.Answers {
+				if g.ItemID == s.child && a.UserID == user {
+					return a.State == worksheets.StatePendingAI
+				}
+			}
+		}
+		return false
+	}
+	if inQueue() {
+		t.Fatal("a fresh pending_ai answer is already in the teacher queue")
+	}
+	if _, err := f.Pool.Exec(ctx, `UPDATE worksheet_responses SET updated_at = now() - interval '11 minutes'
+		WHERE user_id = $1 AND item_id = $2`, user, s.child); err != nil {
+		t.Fatal(err)
+	}
+	if !inQueue() {
+		t.Fatal("a stale pending_ai answer is missing from the teacher queue")
+	}
+}

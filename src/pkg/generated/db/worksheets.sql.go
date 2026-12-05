@@ -125,68 +125,6 @@ func (q *Queries) ChartHasCells(ctx context.Context, chartID int32) (bool, error
 	return has_cells, err
 }
 
-const checkWorksheetResponse = `-- name: CheckWorksheetResponse :one
-UPDATE worksheet_responses SET
-    state = $1,
-    verdict_source = $2,
-    ai_confidence = $3,
-    feedback = $4,
-    points_awarded = $5,
-    checks_used = checks_used + 1,
-    graded_at = COALESCE($6, now()),
-    updated_at = now()
-WHERE user_id = $7
-  AND item_id = $8
-  AND part_key = $9
-  AND checks_used < $10
-RETURNING user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at
-`
-
-type CheckWorksheetResponseParams struct {
-	State         string             `json:"state"`
-	VerdictSource pgtype.Text        `json:"verdict_source"`
-	AiConfidence  pgtype.Float4      `json:"ai_confidence"`
-	Feedback      pgtype.Text        `json:"feedback"`
-	PointsAwarded pgtype.Numeric     `json:"points_awarded"`
-	GradedAt      pgtype.Timestamptz `json:"graded_at"`
-	UserID        string             `json:"user_id"`
-	ItemID        int32              `json:"item_id"`
-	PartKey       string             `json:"part_key"`
-	MaxChecks     int32              `json:"max_checks"`
-}
-
-func (q *Queries) CheckWorksheetResponse(ctx context.Context, arg CheckWorksheetResponseParams) (WorksheetResponse, error) {
-	row := q.db.QueryRow(ctx, checkWorksheetResponse,
-		arg.State,
-		arg.VerdictSource,
-		arg.AiConfidence,
-		arg.Feedback,
-		arg.PointsAwarded,
-		arg.GradedAt,
-		arg.UserID,
-		arg.ItemID,
-		arg.PartKey,
-		arg.MaxChecks,
-	)
-	var i WorksheetResponse
-	err := row.Scan(
-		&i.UserID,
-		&i.ItemID,
-		&i.PartKey,
-		&i.WorksheetID,
-		&i.Value,
-		&i.State,
-		&i.VerdictSource,
-		&i.AiConfidence,
-		&i.Feedback,
-		&i.PointsAwarded,
-		&i.ChecksUsed,
-		&i.UpdatedAt,
-		&i.GradedAt,
-	)
-	return i, err
-}
-
 const checkWorksheetResponses = `-- name: CheckWorksheetResponses :many
 UPDATE worksheet_responses AS r SET
     state = p.state,
@@ -776,47 +714,6 @@ func (q *Queries) CreateWorksheetChart(ctx context.Context, arg CreateWorksheetC
 		&i.ChartKey,
 		&i.Definition,
 		&i.AnswerKey,
-	)
-	return i, err
-}
-
-const createWorksheetEvent = `-- name: CreateWorksheetEvent :one
-INSERT INTO worksheet_events (user_id, worksheet_id, item_id, part_key, event, value, actor_id)
-VALUES ($1, $2, $3, $4, $5, CAST($7::text AS jsonb), $6)
-RETURNING id, user_id, worksheet_id, item_id, part_key, event, value, actor_id, created_at
-`
-
-type CreateWorksheetEventParams struct {
-	UserID      string      `json:"user_id"`
-	WorksheetID int32       `json:"worksheet_id"`
-	ItemID      pgtype.Int4 `json:"item_id"`
-	PartKey     pgtype.Text `json:"part_key"`
-	Event       string      `json:"event"`
-	ActorID     pgtype.Text `json:"actor_id"`
-	Value       pgtype.Text `json:"value"`
-}
-
-func (q *Queries) CreateWorksheetEvent(ctx context.Context, arg CreateWorksheetEventParams) (WorksheetEvent, error) {
-	row := q.db.QueryRow(ctx, createWorksheetEvent,
-		arg.UserID,
-		arg.WorksheetID,
-		arg.ItemID,
-		arg.PartKey,
-		arg.Event,
-		arg.ActorID,
-		arg.Value,
-	)
-	var i WorksheetEvent
-	err := row.Scan(
-		&i.ID,
-		&i.UserID,
-		&i.WorksheetID,
-		&i.ItemID,
-		&i.PartKey,
-		&i.Event,
-		&i.Value,
-		&i.ActorID,
-		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -1591,38 +1488,6 @@ func (q *Queries) GetWorksheetPassage(ctx context.Context, passageID int32) (Wor
 	return i, err
 }
 
-const getWorksheetResponse = `-- name: GetWorksheetResponse :one
-SELECT user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at FROM worksheet_responses
-WHERE user_id = $1 AND item_id = $2 AND part_key = $3
-`
-
-type GetWorksheetResponseParams struct {
-	UserID  string `json:"user_id"`
-	ItemID  int32  `json:"item_id"`
-	PartKey string `json:"part_key"`
-}
-
-func (q *Queries) GetWorksheetResponse(ctx context.Context, arg GetWorksheetResponseParams) (WorksheetResponse, error) {
-	row := q.db.QueryRow(ctx, getWorksheetResponse, arg.UserID, arg.ItemID, arg.PartKey)
-	var i WorksheetResponse
-	err := row.Scan(
-		&i.UserID,
-		&i.ItemID,
-		&i.PartKey,
-		&i.WorksheetID,
-		&i.Value,
-		&i.State,
-		&i.VerdictSource,
-		&i.AiConfidence,
-		&i.Feedback,
-		&i.PointsAwarded,
-		&i.ChecksUsed,
-		&i.UpdatedAt,
-		&i.GradedAt,
-	)
-	return i, err
-}
-
 const getWorksheetRevision = `-- name: GetWorksheetRevision :one
 SELECT revision_id, worksheet_id, snapshot, reason, saved_by, saved_at FROM worksheet_revisions WHERE revision_id = $1
 `
@@ -2363,86 +2228,6 @@ func (q *Queries) ListPendingTeacherQueue(ctx context.Context, worksheetID int32
 	return items, nil
 }
 
-const listPendingTeacherResponsesByItem = `-- name: ListPendingTeacherResponsesByItem :many
-SELECT user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at FROM worksheet_responses
-WHERE state = 'pending_teacher' AND item_id = $1
-ORDER BY updated_at, user_id
-`
-
-func (q *Queries) ListPendingTeacherResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error) {
-	rows, err := q.db.Query(ctx, listPendingTeacherResponsesByItem, itemID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorksheetResponse{}
-	for rows.Next() {
-		var i WorksheetResponse
-		if err := rows.Scan(
-			&i.UserID,
-			&i.ItemID,
-			&i.PartKey,
-			&i.WorksheetID,
-			&i.Value,
-			&i.State,
-			&i.VerdictSource,
-			&i.AiConfidence,
-			&i.Feedback,
-			&i.PointsAwarded,
-			&i.ChecksUsed,
-			&i.UpdatedAt,
-			&i.GradedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPendingTeacherResponsesByWorksheet = `-- name: ListPendingTeacherResponsesByWorksheet :many
-SELECT user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at FROM worksheet_responses
-WHERE state = 'pending_teacher' AND worksheet_id = $1
-ORDER BY item_id, updated_at, user_id
-`
-
-func (q *Queries) ListPendingTeacherResponsesByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetResponse, error) {
-	rows, err := q.db.Query(ctx, listPendingTeacherResponsesByWorksheet, worksheetID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorksheetResponse{}
-	for rows.Next() {
-		var i WorksheetResponse
-		if err := rows.Scan(
-			&i.UserID,
-			&i.ItemID,
-			&i.PartKey,
-			&i.WorksheetID,
-			&i.Value,
-			&i.State,
-			&i.VerdictSource,
-			&i.AiConfidence,
-			&i.Feedback,
-			&i.PointsAwarded,
-			&i.ChecksUsed,
-			&i.UpdatedAt,
-			&i.GradedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPublishedWorksheetsByCourse = `-- name: ListPublishedWorksheetsByCourse :many
 SELECT worksheet_id, course_id, code, week, part, title, language_code, story_id, expected_points, status, available_from, due_at, settings, version, source_ref, created_at, updated_at FROM worksheets
 WHERE course_id = $1 AND status = 'published'
@@ -2867,48 +2652,6 @@ func (q *Queries) ListWorksheetCourseStories(ctx context.Context, courseID pgtyp
 			&i.WeekNumber,
 			&i.DayLetter,
 			&i.Title,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listWorksheetEvents = `-- name: ListWorksheetEvents :many
-SELECT id, user_id, worksheet_id, item_id, part_key, event, value, actor_id, created_at FROM worksheet_events
-WHERE worksheet_id = $1
-ORDER BY created_at DESC, id DESC
-LIMIT $2
-`
-
-type ListWorksheetEventsParams struct {
-	WorksheetID int32 `json:"worksheet_id"`
-	Limit       int32 `json:"limit"`
-}
-
-func (q *Queries) ListWorksheetEvents(ctx context.Context, arg ListWorksheetEventsParams) ([]WorksheetEvent, error) {
-	rows, err := q.db.Query(ctx, listWorksheetEvents, arg.WorksheetID, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorksheetEvent{}
-	for rows.Next() {
-		var i WorksheetEvent
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.WorksheetID,
-			&i.ItemID,
-			&i.PartKey,
-			&i.Event,
-			&i.Value,
-			&i.ActorID,
-			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -3617,39 +3360,6 @@ func (q *Queries) ListWorksheetScoresByCourse(ctx context.Context, courseID int3
 	return items, nil
 }
 
-const listWorksheetScoresByWorksheet = `-- name: ListWorksheetScoresByWorksheet :many
-SELECT user_id, worksheet_id, status, points, max_points, pending_count, submitted_at, updated_at FROM worksheet_scores WHERE worksheet_id = $1 ORDER BY user_id
-`
-
-func (q *Queries) ListWorksheetScoresByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetScore, error) {
-	rows, err := q.db.Query(ctx, listWorksheetScoresByWorksheet, worksheetID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorksheetScore{}
-	for rows.Next() {
-		var i WorksheetScore
-		if err := rows.Scan(
-			&i.UserID,
-			&i.WorksheetID,
-			&i.Status,
-			&i.Points,
-			&i.MaxPoints,
-			&i.PendingCount,
-			&i.SubmittedAt,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listWorksheetScoresForUserInCourse = `-- name: ListWorksheetScoresForUserInCourse :many
 SELECT s.user_id, s.worksheet_id, s.status, s.points, s.max_points, s.pending_count, s.submitted_at, s.updated_at FROM worksheet_scores s
 JOIN worksheets w ON w.worksheet_id = s.worksheet_id
@@ -3957,6 +3667,48 @@ func (q *Queries) MaxWorksheetItemPosition(ctx context.Context, arg MaxWorksheet
 	var max_position int32
 	err := row.Scan(&max_position)
 	return max_position, err
+}
+
+const regradeWorksheetChartCells = `-- name: RegradeWorksheetChartCells :exec
+UPDATE worksheet_chart_cells AS c
+SET correct = CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
+FROM (
+    SELECT unnest($1::text[]) AS user_id,
+           unnest($2::int[]) AS chart_id,
+           unnest($3::text[]) AS row_key,
+           unnest($4::text[]) AS col_key,
+           unnest($5::text[]) AS value,
+           unnest($6::text[]) AS correct
+) AS p
+WHERE c.user_id = p.user_id
+  AND c.chart_id = p.chart_id
+  AND c.row_key = p.row_key
+  AND c.col_key = p.col_key
+  AND c.value = p.value
+`
+
+type RegradeWorksheetChartCellsParams struct {
+	UserIds  []string `json:"user_ids"`
+	ChartIds []int32  `json:"chart_ids"`
+	RowKeys  []string `json:"row_keys"`
+	ColKeys  []string `json:"col_keys"`
+	Values   []string `json:"values"`
+	Corrects []string `json:"corrects"`
+}
+
+// Re-marks chart cells after a regrade of the answers they came from. A cell
+// whose value has since been overwritten (by another worksheet's grid on the
+// same chart) is left alone.
+func (q *Queries) RegradeWorksheetChartCells(ctx context.Context, arg RegradeWorksheetChartCellsParams) error {
+	_, err := q.db.Exec(ctx, regradeWorksheetChartCells,
+		arg.UserIds,
+		arg.ChartIds,
+		arg.RowKeys,
+		arg.ColKeys,
+		arg.Values,
+		arg.Corrects,
+	)
+	return err
 }
 
 const restoreWorksheetItems = `-- name: RestoreWorksheetItems :execrows
@@ -4808,108 +4560,6 @@ func (q *Queries) UpsertWorksheetAIVerdict(ctx context.Context, arg UpsertWorksh
 	return i, err
 }
 
-const upsertWorksheetChartCell = `-- name: UpsertWorksheetChartCell :one
-INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    correct = EXCLUDED.correct,
-    updated_at = now()
-RETURNING user_id, chart_id, row_key, col_key, value, correct, updated_at
-`
-
-type UpsertWorksheetChartCellParams struct {
-	UserID  string      `json:"user_id"`
-	ChartID int32       `json:"chart_id"`
-	RowKey  string      `json:"row_key"`
-	ColKey  string      `json:"col_key"`
-	Value   string      `json:"value"`
-	Correct pgtype.Bool `json:"correct"`
-}
-
-func (q *Queries) UpsertWorksheetChartCell(ctx context.Context, arg UpsertWorksheetChartCellParams) (WorksheetChartCell, error) {
-	row := q.db.QueryRow(ctx, upsertWorksheetChartCell,
-		arg.UserID,
-		arg.ChartID,
-		arg.RowKey,
-		arg.ColKey,
-		arg.Value,
-		arg.Correct,
-	)
-	var i WorksheetChartCell
-	err := row.Scan(
-		&i.UserID,
-		&i.ChartID,
-		&i.RowKey,
-		&i.ColKey,
-		&i.Value,
-		&i.Correct,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const upsertWorksheetChartCells = `-- name: UpsertWorksheetChartCells :many
-INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
-SELECT $1, $2, p.row_key, p.col_key, p.value,
-       CASE p.correct WHEN 'true' THEN TRUE WHEN 'false' THEN FALSE ELSE NULL END
-FROM (
-    SELECT unnest($3::text[]) AS row_key,
-           unnest($4::text[]) AS col_key,
-           unnest($5::text[]) AS value,
-           unnest($6::text[]) AS correct
-) AS p
-ON CONFLICT (user_id, chart_id, row_key, col_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    correct = EXCLUDED.correct,
-    updated_at = now()
-RETURNING user_id, chart_id, row_key, col_key, value, correct, updated_at
-`
-
-type UpsertWorksheetChartCellsParams struct {
-	UserID   string   `json:"user_id"`
-	ChartID  int32    `json:"chart_id"`
-	RowKeys  []string `json:"row_keys"`
-	ColKeys  []string `json:"col_keys"`
-	Values   []string `json:"values"`
-	Corrects []string `json:"corrects"`
-}
-
-func (q *Queries) UpsertWorksheetChartCells(ctx context.Context, arg UpsertWorksheetChartCellsParams) ([]WorksheetChartCell, error) {
-	rows, err := q.db.Query(ctx, upsertWorksheetChartCells,
-		arg.UserID,
-		arg.ChartID,
-		arg.RowKeys,
-		arg.ColKeys,
-		arg.Values,
-		arg.Corrects,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorksheetChartCell{}
-	for rows.Next() {
-		var i WorksheetChartCell
-		if err := rows.Scan(
-			&i.UserID,
-			&i.ChartID,
-			&i.RowKey,
-			&i.ColKey,
-			&i.Value,
-			&i.Correct,
-			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const upsertWorksheetChartCellsBatch = `-- name: UpsertWorksheetChartCellsBatch :many
 INSERT INTO worksheet_chart_cells (user_id, chart_id, row_key, col_key, value, correct)
 SELECT $1, p.chart_id, p.row_key, p.col_key, p.value,
@@ -4961,123 +4611,6 @@ func (q *Queries) UpsertWorksheetChartCellsBatch(ctx context.Context, arg Upsert
 			&i.Value,
 			&i.Correct,
 			&i.UpdatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const upsertWorksheetResponse = `-- name: UpsertWorksheetResponse :one
-INSERT INTO worksheet_responses (
-    user_id, item_id, part_key, worksheet_id, value, state, checks_used
-) VALUES (
-    $1, $2, $3, $4, CAST($5::text AS jsonb), 'saved', 0
-)
-ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    updated_at = now()
-WHERE worksheet_responses.state = 'saved'
-RETURNING user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at
-`
-
-type UpsertWorksheetResponseParams struct {
-	UserID      string `json:"user_id"`
-	ItemID      int32  `json:"item_id"`
-	PartKey     string `json:"part_key"`
-	WorksheetID int32  `json:"worksheet_id"`
-	Value       string `json:"value"`
-}
-
-func (q *Queries) UpsertWorksheetResponse(ctx context.Context, arg UpsertWorksheetResponseParams) (WorksheetResponse, error) {
-	row := q.db.QueryRow(ctx, upsertWorksheetResponse,
-		arg.UserID,
-		arg.ItemID,
-		arg.PartKey,
-		arg.WorksheetID,
-		arg.Value,
-	)
-	var i WorksheetResponse
-	err := row.Scan(
-		&i.UserID,
-		&i.ItemID,
-		&i.PartKey,
-		&i.WorksheetID,
-		&i.Value,
-		&i.State,
-		&i.VerdictSource,
-		&i.AiConfidence,
-		&i.Feedback,
-		&i.PointsAwarded,
-		&i.ChecksUsed,
-		&i.UpdatedAt,
-		&i.GradedAt,
-	)
-	return i, err
-}
-
-const upsertWorksheetResponses = `-- name: UpsertWorksheetResponses :many
-INSERT INTO worksheet_responses (
-    user_id, item_id, part_key, worksheet_id, value, state, checks_used
-)
-SELECT $1, p.item_id, p.part_key, $2, CAST(p.value AS jsonb), 'saved', 0
-FROM (
-    SELECT unnest($3::int[]) AS item_id,
-           unnest($4::text[]) AS part_key,
-           unnest($5::text[]) AS value
-) AS p
-WHERE EXISTS (
-    SELECT 1 FROM worksheet_items i
-    WHERE i.item_id = p.item_id AND i.worksheet_id = $2 AND i.deleted_at IS NULL
-)
-ON CONFLICT (user_id, item_id, part_key) DO UPDATE SET
-    value = EXCLUDED.value,
-    updated_at = now()
-WHERE worksheet_responses.state = 'saved'
-RETURNING user_id, item_id, part_key, worksheet_id, value, state, verdict_source, ai_confidence, feedback, points_awarded, checks_used, updated_at, graded_at
-`
-
-type UpsertWorksheetResponsesParams struct {
-	UserID      string   `json:"user_id"`
-	WorksheetID int32    `json:"worksheet_id"`
-	ItemIds     []int32  `json:"item_ids"`
-	PartKeys    []string `json:"part_keys"`
-	Values      []string `json:"values"`
-}
-
-func (q *Queries) UpsertWorksheetResponses(ctx context.Context, arg UpsertWorksheetResponsesParams) ([]WorksheetResponse, error) {
-	rows, err := q.db.Query(ctx, upsertWorksheetResponses,
-		arg.UserID,
-		arg.WorksheetID,
-		arg.ItemIds,
-		arg.PartKeys,
-		arg.Values,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []WorksheetResponse{}
-	for rows.Next() {
-		var i WorksheetResponse
-		if err := rows.Scan(
-			&i.UserID,
-			&i.ItemID,
-			&i.PartKey,
-			&i.WorksheetID,
-			&i.Value,
-			&i.State,
-			&i.VerdictSource,
-			&i.AiConfidence,
-			&i.Feedback,
-			&i.PointsAwarded,
-			&i.ChecksUsed,
-			&i.UpdatedAt,
-			&i.GradedAt,
 		); err != nil {
 			return nil, err
 		}

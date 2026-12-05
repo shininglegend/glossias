@@ -270,19 +270,6 @@ type ChartCell struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-// Event is one append-only audit row: a check, a submit, or a grade.
-type Event struct {
-	ID          int             `json:"id"`
-	UserID      string          `json:"userId"`
-	WorksheetID int             `json:"worksheetId"`
-	ItemID      *int            `json:"itemId,omitempty"`
-	PartKey     string          `json:"partKey,omitempty"`
-	Name        string          `json:"event"`
-	Value       json.RawMessage `json:"value,omitempty"`
-	ActorID     string          `json:"actorId,omitempty"`
-	CreatedAt   time.Time       `json:"createdAt"`
-}
-
 // Score is the gradebook row for one student and one worksheet.
 type Score struct {
 	UserID       string     `json:"userId"`

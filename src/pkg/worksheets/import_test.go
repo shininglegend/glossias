@@ -5,12 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"glossias/src/pkg/testutil"
 	"strings"
 	"testing"
 
 	"glossias/src/pkg/database"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 func TestImportRejectsGreek(t *testing.T) {
@@ -32,9 +31,9 @@ func TestImportRejectsGreek(t *testing.T) {
 
 func TestImportWeeksOneToSixDropKeys(t *testing.T) {
 	mock := database.NewMockDBTX()
-	mock.StubQuery("name: CreateWorksheet :one", [][]any{worksheetRow(9, 1, "1.1", 1, 1, "draft")}, nil)
+	mock.StubQuery("name: CreateWorksheet :one", [][]any{testutil.WorksheetRow{ID: 9, CourseID: 1, Code: "1.1", Week: 1, Part: 1}.Row()}, nil)
 	mock.StubQuery("name: CreateImportedWorksheetItems :many", [][]any{{int32(3), "i1"}}, nil)
-	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{revisionRow(9)}, nil)
+	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{testutil.RevisionRow(9, `{}`, "import")}, nil)
 	SetDB(mock)
 	t.Cleanup(func() { SetDB(struct{}{}) })
 
@@ -89,7 +88,7 @@ func TestImportWeeksOneToSixDropKeys(t *testing.T) {
 
 func TestImportRefusesPublished(t *testing.T) {
 	mock := database.NewMockDBTX()
-	mock.StubQuery("name: GetWorksheetByCode :one", [][]any{worksheetRow(4, 1, "7.1", 7, 1, "published")}, nil)
+	mock.StubQuery("name: GetWorksheetByCode :one", [][]any{testutil.WorksheetRow{ID: 4, CourseID: 1, Status: "published"}.Row()}, nil)
 	SetDB(mock)
 	t.Cleanup(func() { SetDB(struct{}{}) })
 	_, err := ImportDraft(context.Background(), ImportRequest{
@@ -105,8 +104,7 @@ func TestImportRefusesPublished(t *testing.T) {
 // Regression: re-running the importer deleted a draft the professor had
 // already edited, and its history with it.
 func TestImportRefusesEditedDraftUnlessReplace(t *testing.T) {
-	edited := worksheetRow(4, 1, "7.1", 7, 1, "draft")
-	edited[13] = int32(3)
+	edited := testutil.WorksheetRow{ID: 4, CourseID: 1, Version: 3}.Row()
 	mock := database.NewMockDBTX()
 	mock.StubQuery("name: GetWorksheetByCode :one", [][]any{edited}, nil)
 	SetDB(mock)
@@ -148,28 +146,32 @@ func instructionItem() ImportItem {
 	}
 }
 
-func worksheetRow(id, course int32, code string, week, part int32, status string) []any {
-	return []any{
-		id, course, code, week, part,
-		pgtype.Text{String: "title", Valid: true},
-		"he",
-		pgtype.Int4{},
-		pgtype.Numeric{},
-		status,
-		pgtype.Timestamptz{},
-		pgtype.Timestamptz{},
-		[]byte(`{"feedback":"per_item","graded_marks":[]}`),
-		int32(1),
-		pgtype.Text{},
-		pgtype.Timestamptz{},
-		pgtype.Timestamptz{},
+// Regression: picture crops were stored as bucket "worksheets" plus the
+// importer's local path, an object never uploaded, so the library and the
+// publish checklist treated the picture as present.
+func TestImportNeverStoresMediaFile(t *testing.T) {
+	mock := database.NewMockDBTX()
+	mock.StubQuery("name: UpsertImportedWorksheetMedia :many", [][]any{{int32(5), "7.1 picture 1"}}, nil)
+	mock.StubQuery("name: CreateWorksheet :one", [][]any{testutil.WorksheetRow{ID: 9, CourseID: 1}.Row()}, nil)
+	mock.StubQuery("name: CreateImportedWorksheetItems :many", [][]any{{int32(3), "i1"}}, nil)
+	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{testutil.RevisionRow(9, `{}`, "import")}, nil)
+	SetDB(mock)
+	t.Cleanup(func() { SetDB(struct{}{}) })
+	if _, err := ImportDraft(context.Background(), ImportRequest{
+		CourseID:  1,
+		Worksheet: &ImportWorksheet{Code: "7.1", LanguageCode: LangHebrew},
+		Items:     []ImportItem{instructionItem()},
+		Media:     []ImportMedia{{Name: "7.1 picture 1", Kind: "image", FilePath: "worksheets/7.1/picture-1.png"}},
+	}); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func revisionRow(worksheetID int32) []any {
-	return []any{
-		int64(1), worksheetID, []byte(`{}`), "import",
-		pgtype.Text{String: "admin-1", Valid: true},
-		pgtype.Timestamptz{},
+	calls := mock.Calls("name: UpsertImportedWorksheetMedia")
+	if len(calls) != 1 {
+		t.Fatalf("media upserts = %d", len(calls))
+	}
+	for _, arg := range calls[0].Args {
+		if strings.Contains(fmt.Sprint(arg), "picture-1.png") || strings.Contains(fmt.Sprint(arg), "[worksheets]") {
+			t.Fatalf("stored a file reference: %#v", calls[0].Args)
+		}
 	}
 }

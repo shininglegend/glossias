@@ -21,7 +21,7 @@ import (
 func TestQuickEntryPreviewBudget(t *testing.T) {
 	mock := database.NewMockDBTX()
 	mock.StubQuery("name: GetUser :one", [][]any{superUser()}, nil)
-	mock.StubQuery("name: GetWorksheet :one", [][]any{wsRow(9, 1, "7.1")}, nil)
+	mock.StubQuery("name: GetWorksheet :one", [][]any{testutil.WorksheetRow{ID: 9, CourseID: 1, Title: "Imported", SourceRef: "fixture"}.Row()}, nil)
 	models.SetDB(mock)
 	ws.SetDB(mock)
 	t.Cleanup(func() {
@@ -45,12 +45,12 @@ func TestQuickEntryPreviewBudget(t *testing.T) {
 func TestQuickEntryConfirmBudget(t *testing.T) {
 	mock := database.NewMockDBTX()
 	mock.StubQuery("name: GetUser :one", [][]any{superUser()}, nil)
-	mock.StubQuery("name: GetWorksheet :one", [][]any{wsRow(9, 1, "7.1")}, nil)
+	mock.StubQuery("name: GetWorksheet :one", [][]any{testutil.WorksheetRow{ID: 9, CourseID: 1, Title: "Imported", SourceRef: "fixture"}.Row()}, nil)
 	mock.StubExecRows("name: BumpWorksheetVersion", 1)
 	mock.StubQuery("name: MaxWorksheetItemPosition :one", [][]any{{int32(0)}}, nil)
 	mock.StubQuery("name: CreateImportedWorksheetItems :many", [][]any{{int32(4), "n1"}}, nil)
 	mock.StubQuery("name: CountWorksheetScores :one", [][]any{{int32(0)}}, nil)
-	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{revRow(9)}, nil)
+	mock.StubQuery("name: CreateWorksheetRevision :one", [][]any{testutil.RevisionRow(9, `{"code":"12.1"}`, "import")}, nil)
 	models.SetDB(mock)
 	ws.SetDB(mock)
 	t.Cleanup(func() {

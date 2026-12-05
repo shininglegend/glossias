@@ -62,9 +62,14 @@ function fakeApi() {
       ...body,
       version: body.version + 1,
     })),
-    saveItem: vi.fn(
-      async (_sheet: number, _version: number, row: EditorItem) => row,
-    ),
+    saveItem: vi.fn<
+      (
+        sheet: number,
+        version: number,
+        row: EditorItem,
+        confirm?: boolean,
+      ) => Promise<EditorItem>
+    >(async (_sheet, _version, row) => row),
   };
 }
 
@@ -229,5 +234,41 @@ describe("useEditorDoc autosave", () => {
     expect(api.saveItem).toHaveBeenCalledTimes(2);
     expect(result.current.status).toBe("saved");
     expect(result.current.error).toBeNull();
+  });
+
+  it("asks before a save that lowers awarded points, then sends it confirmed", async () => {
+    const api = fakeApi();
+    api.saveItem.mockRejectedValueOnce(
+      new EditorRequestError(409, "confirm point loss", [
+        { userId: "u1", before: 1, after: 0 },
+      ]),
+    );
+    const { result } = await mount(api);
+    act(() => result.current.patchItem(10, { answerKey: { accepted: ["y"] } }));
+    await advance(700);
+    expect(result.current.status).toBe("confirm");
+    expect(result.current.conflict).toBeNull();
+    expect(result.current.pointLoss?.itemId).toBe(10);
+    // Nothing else is sent while the question is open.
+    act(() => result.current.patchItem(11, { points: 4 }));
+    await advance(700);
+    expect(api.saveItem).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.confirmPointLoss();
+    });
+    expect(api.saveItem.mock.calls[1][2].id).toBe(10);
+    expect(api.saveItem.mock.calls[1][3]).toBe(true);
+    expect(api.saveItem.mock.calls[2][2].id).toBe(11);
+    expect(result.current.pointLoss).toBeNull();
+    expect(result.current.status).toBe("saved");
+  });
+
+  it("sends pending edits when the editor closes", async () => {
+    const { api, result, unmount } = await mount();
+    act(() => result.current.patchItem(10, { points: 2 }));
+    unmount();
+    await settle();
+    expect(api.saveItem).toHaveBeenCalledTimes(1);
   });
 });

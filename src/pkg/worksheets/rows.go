@@ -176,20 +176,6 @@ func toChartCell(row db.WorksheetChartCell) ChartCell {
 	}
 }
 
-func toEvent(row db.WorksheetEvent) Event {
-	return Event{
-		ID:          int(row.ID),
-		UserID:      row.UserID,
-		WorksheetID: int(row.WorksheetID),
-		ItemID:      intPtr(row.ItemID),
-		PartKey:     textOf(row.PartKey),
-		Name:        row.Event,
-		Value:       rawMessage(row.Value),
-		ActorID:     textOf(row.ActorID),
-		CreatedAt:   timeOf(row.CreatedAt),
-	}
-}
-
 func toScore(row db.WorksheetScore) (Score, error) {
 	points, err := floatOf(row.Points)
 	if err != nil {

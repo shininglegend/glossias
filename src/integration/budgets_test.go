@@ -119,7 +119,11 @@ func serve(t *testing.T, c Case) Measurement {
 			t.Fatal(err)
 		}
 	}
-	req := httptest.NewRequest(c.Method, c.Path, &buf)
+	path := c.Path
+	if c.PreparePath != nil {
+		path = c.PreparePath(t)
+	}
+	req := httptest.NewRequest(c.Method, path, &buf)
 	req.Header.Set("Content-Type", "application/json")
 	if c.As != "" {
 		req.Header.Set(testUserHeader, c.As)
@@ -128,9 +132,9 @@ func serve(t *testing.T, c Case) Measurement {
 	dumpResponse(t, rr.Code, rr.Body.Bytes())
 	switch {
 	case c.Want != 0 && rr.Code != c.Want:
-		t.Errorf("%s %s as %s: status %d, want %d: %s", c.Method, c.Path, c.As, rr.Code, c.Want, truncate(rr.Body.String()))
+		t.Errorf("%s %s as %s: status %d, want %d: %s", c.Method, path, c.As, rr.Code, c.Want, truncate(rr.Body.String()))
 	case c.Want == 0 && rr.Code >= 500:
-		t.Errorf("%s %s as %s: status %d: %s", c.Method, c.Path, c.As, rr.Code, truncate(rr.Body.String()))
+		t.Errorf("%s %s as %s: status %d: %s", c.Method, path, c.As, rr.Code, truncate(rr.Body.String()))
 	}
 	return Measurement{Queries: n, Status: rr.Code}
 }

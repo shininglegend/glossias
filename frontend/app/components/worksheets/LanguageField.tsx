@@ -18,6 +18,8 @@ interface LanguageFieldProps {
   id?: string;
   /** Ids of the elements that name this box (the prompt, a row and column). */
   labelledBy?: string;
+  /** Accessible name when no visible element names the box. */
+  label?: string;
 }
 
 /** An answer box whose direction, lang, and spellcheck follow the language. */
@@ -33,12 +35,14 @@ export function LanguageField({
   className,
   id,
   labelledBy,
+  label,
 }: LanguageFieldProps) {
   const field = fieldDirection(languageCode, answerLanguage);
   const multiline = !compact && (size === "sentence" || size === "paragraph");
   const shared = {
     id,
     "aria-labelledby": labelledBy,
+    "aria-label": label,
     dir: field.dir,
     lang: field.lang,
     spellCheck: field.spellCheck,

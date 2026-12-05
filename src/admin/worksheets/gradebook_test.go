@@ -254,11 +254,9 @@ func courseRow(id int32) [][]any {
 
 func worksheetRow(t *testing.T, id, course int32, status string) [][]any {
 	t.Helper()
-	return [][]any{{
-		id, course, "7.1", int32(7), int32(1), pgtype.Text{String: "Story", Valid: true}, "he",
-		pgtype.Int4{}, mustNum(t, "20"), status, pgtype.Timestamptz{}, pgtype.Timestamptz{},
-		[]byte(`{}`), int32(1), pgtype.Text{}, pgtype.Timestamptz{}, pgtype.Timestamptz{},
-	}}
+	return [][]any{testutil.WorksheetRow{
+		ID: id, CourseID: course, Title: "Story", Status: status, Points: mustNum(t, "20"), Settings: `{}`,
+	}.Row()}
 }
 
 func gradebookRequest(path string, vars map[string]string) *http.Request {

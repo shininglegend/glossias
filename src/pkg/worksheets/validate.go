@@ -54,11 +54,6 @@ var scoreStatuses = map[string]struct{}{
 	"in_progress": {}, "submitted": {}, "graded": {},
 }
 
-var eventNames = map[string]struct{}{
-	"check": {}, "submit": {}, "ai_grade": {}, "teacher_grade": {},
-	"regrade": {}, "dispute": {},
-}
-
 var aiVerdicts = map[string]struct{}{
 	"correct": {}, "partially_correct": {}, "incorrect": {},
 }

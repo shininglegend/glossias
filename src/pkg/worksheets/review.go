@@ -226,6 +226,10 @@ func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, 
 	if err != nil {
 		return 0, nil, err
 	}
+	// A student whose first answer arrived between the two reads holds no
+	// lock here; their own check grades it against the new key.
+	plans = slices.DeleteFunc(plans, func(p gradePlan) bool { _, ok := locked[p.userID]; return !ok })
+	losses = slices.DeleteFunc(losses, func(l PointLoss) bool { _, ok := locked[l.UserID]; return !ok })
 	if len(losses) > 0 && !confirm {
 		return 0, nil, &PointLossError{Losses: losses}
 	}
@@ -235,7 +239,49 @@ func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, 
 	if err := writePlans(ctx, item, plans, actor, locked); err != nil {
 		return 0, nil, err
 	}
+	if err := remarkChartCells(ctx, plans); err != nil {
+		return 0, nil, err
+	}
 	return len(plans), aiJobsFor(item, sheet, plans), nil
+}
+
+// remarkChartCells brings the accumulated chart cells of re-graded grid
+// answers in line with the new verdicts, in one statement.
+func remarkChartCells(ctx context.Context, plans []gradePlan) error {
+	var p db.RegradeWorksheetChartCellsParams
+	for _, plan := range plans {
+		if plan.chart == nil {
+			continue
+		}
+		values, err := responseCells(plan.answer)
+		if err != nil {
+			return err
+		}
+		graded := map[string]bool{}
+		for _, part := range plan.parts {
+			graded[part.Key] = part.Correct
+		}
+		for _, blank := range plan.chart.Blanks {
+			value, ok := values[blank.ID]
+			if !ok {
+				continue
+			}
+			correct := ""
+			if flag, ok := graded[blank.ID]; ok {
+				correct = strconv.FormatBool(flag)
+			}
+			p.UserIds = append(p.UserIds, plan.userID)
+			p.ChartIds = append(p.ChartIds, int32(plan.chart.ChartID))
+			p.RowKeys = append(p.RowKeys, blank.Row)
+			p.ColKeys = append(p.ColKeys, blank.Col)
+			p.Values = append(p.Values, value)
+			p.Corrects = append(p.Corrects, correct)
+		}
+	}
+	if len(p.UserIds) == 0 {
+		return nil
+	}
+	return queries.RegradeWorksheetChartCells(ctx, p)
 }
 
 func itemResponses(ctx context.Context, itemID int) ([]Response, error) {
@@ -299,6 +345,8 @@ type gradePlan struct {
 	answer   json.RawMessage
 	parts    []grading.PartResult
 	event    string
+	// chart is set for a chart-backed grid: its blanks map parts to cells.
+	chart *gradedChart
 }
 
 func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Response, overlays []ReviewVerdict, class bool) ([]gradePlan, []PointLoss, error) {
@@ -372,7 +420,7 @@ func pendingState(state string) bool {
 }
 
 func automaticPlan(charts chartIndex, item Item, sheet Worksheet, response Response) (gradePlan, error) {
-	expanded, _, err := charts.apply(item)
+	expanded, chart, err := charts.apply(item)
 	if err != nil {
 		return gradePlan{}, err
 	}
@@ -394,6 +442,7 @@ func automaticPlan(charts chartIndex, item Item, sheet Worksheet, response Respo
 		userID: response.UserID, partKey: response.PartKey,
 		state: check.State, source: check.VerdictSource,
 		points: check.PointsAwarded, answer: response.Value, parts: result.Parts,
+		chart: chart,
 	}, nil
 }
 

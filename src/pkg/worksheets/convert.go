@@ -113,13 +113,6 @@ func float4Ptr(v pgtype.Float4) *float64 {
 	return &f
 }
 
-func pgBool(v *bool) pgtype.Bool {
-	if v == nil {
-		return pgtype.Bool{}
-	}
-	return pgtype.Bool{Bool: *v, Valid: true}
-}
-
 func boolPtr(v pgtype.Bool) *bool {
 	if !v.Valid {
 		return nil

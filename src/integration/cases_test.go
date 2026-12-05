@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -25,6 +26,9 @@ type Case struct {
 	// runs unmeasured right before the request (e.g. a GET to round-trip).
 	Body    any
 	Prepare func(t *testing.T) any
+	// PreparePath, when set, builds the path instead of Path. It runs
+	// unmeasured after Prepare (e.g. to name a row Prepare created).
+	PreparePath func(t *testing.T) string
 	// Paywall turns PAYWALL_ENABLED on for this case.
 	Paywall bool
 	// Mutates runs the case on a fresh clone and skips the warm measurement.
@@ -281,6 +285,28 @@ func (f *fixtures) cases() []Case {
 			Path: fmt.Sprintf("%s/items/%d?version=1", editor, f.sheet.ResponseItemID),
 			As:   f.super, Mutates: true, Want: http.StatusNotFound},
 	)
+	// Editor writes: an item save and a restore of the draft as it was.
+	var restoreRev, savedItem int
+	add(
+		Case{Name: "admin-write/worksheet-item-save/course-admin", Method: "PUT",
+			As: f.sheetAdmin, Mutates: true, Want: 200,
+			Prepare: func(t *testing.T) any {
+				var body map[string]any
+				savedItem, body = editorItemBody(t, f.draftSheet.ID)
+				return body
+			},
+			PreparePath: func(t *testing.T) string { return fmt.Sprintf("%s/items/%d", editor, savedItem) }},
+		Case{Name: "admin-write/worksheet-restore/course-admin", Method: "POST",
+			As: f.sheetAdmin, Mutates: true, Want: 200,
+			Prepare: func(t *testing.T) any {
+				var version int
+				restoreRev, version = snapshotRevision(t, f.draftSheet.ID, f.sheetAdmin)
+				return map[string]any{"version": version}
+			},
+			PreparePath: func(t *testing.T) string {
+				return fmt.Sprintf("%s/revisions/%d/restore", editor, restoreRev)
+			}},
+	)
 	if otherAdmin != "" {
 		add(
 			Case{Name: "admin/worksheet-editor/other-admin", Method: "GET", Path: editor + "/editor", As: otherAdmin, Want: http.StatusForbidden},
@@ -434,6 +460,48 @@ func lineTranslations(n int) []map[string]any {
 
 // getJSON fetches path as user (unmeasured) and returns the decoded body's
 // envelope field (e.g. "story" of {"story": ..., "success": true}).
+// editorItemBody is the editor's save body for the worksheet's first
+// non-group item as it stands, and that item's id.
+func editorItemBody(t *testing.T, worksheetID int) (int, map[string]any) {
+	t.Helper()
+	doc, err := ws.LoadEditor(context.Background(), worksheetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range doc.Items {
+		if item.Type != ws.TypeGroup {
+			return item.ID, map[string]any{
+				"version": doc.Worksheet.Version, "type": item.Type, "parentId": item.ParentID,
+				"points": item.Points, "grading": item.Grading, "config": item.Config,
+				"answerKey": item.AnswerKey, "gradedMarks": item.GradedMarks,
+				"passageId": item.PassageID, "reviewFlags": item.ReviewFlags, "position": item.Position,
+			}
+		}
+	}
+	t.Fatalf("no item on worksheet %d", worksheetID)
+	return 0, nil
+}
+
+// snapshotRevision stores a restorable revision of the worksheet as it stands
+// and returns its id and the worksheet's version.
+func snapshotRevision(t *testing.T, worksheetID int, user string) (int, int) {
+	t.Helper()
+	ctx := context.Background()
+	doc, err := ws.LoadEditor(ctx, worksheetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(map[string]any{"worksheet": doc.Worksheet, "items": doc.Items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev, err := ws.CreateRevision(ctx, ws.Revision{WorksheetID: worksheetID, Snapshot: raw, Reason: "autosave", SavedBy: user})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rev.ID, doc.Worksheet.Version
+}
+
 func getJSON(t *testing.T, path, user, field string) any {
 	t.Helper()
 	req := httptest.NewRequest("GET", path, nil)

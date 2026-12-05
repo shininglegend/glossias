@@ -3,13 +3,20 @@ import type { EditorItem, EditorSheet } from "~/lib/worksheets/editor";
 import {
   EditorRequestError,
   type EditorDoc,
+  type PointLoss,
   type useWorksheetEditorApi,
 } from "~/services/worksheetEditorApi";
 import { requestErrorMessage } from "~/services/worksheetRequest";
 
 type EditorApi = ReturnType<typeof useWorksheetEditorApi>;
 
-export type SaveStatus = "saved" | "saving" | "error" | "conflict";
+export type SaveStatus = "saved" | "saving" | "error" | "conflict" | "confirm";
+
+/** An item save the server refused because it lowers awarded points. */
+export interface PendingPointLoss {
+  itemId: number;
+  losses: PointLoss[];
+}
 
 export const CONFLICT_MESSAGE =
   "This worksheet was changed somewhere else (another tab or another editor).";
@@ -50,6 +57,9 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
   const [status, setStatus] = React.useState<SaveStatus>("saved");
   const [conflict, setConflict] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [pointLoss, setPointLoss] = React.useState<PendingPointLoss | null>(
+    null,
+  );
 
   const docRef = React.useRef<EditorDoc | null>(null);
   const dirtySheet = React.useRef(false);
@@ -159,6 +169,13 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
         }
       } catch (err) {
         markDirty();
+        if (err instanceof EditorRequestError && err.pointLoss && itemId) {
+          // Nothing more is sent until the professor confirms or reloads.
+          blocked.current = true;
+          setPointLoss({ itemId, losses: err.pointLoss });
+          setStatus("confirm");
+          return false;
+        }
         if (err instanceof EditorRequestError && err.status === 409) {
           blocked.current = true;
           setConflict(CONFLICT_MESSAGE);
@@ -216,6 +233,7 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     undoStack.current = [];
     replace(next);
     setConflict(null);
+    setPointLoss(null);
     setError(null);
     setStatus("saved");
   }, [api, replace, serial, worksheetId]);
@@ -363,6 +381,54 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
   }, [adopt, api, flush]);
 
   /**
+   * Accept the point loss: send the refused item again with the
+   * confirmation, then the rest of the pending edits.
+   */
+  const confirmPointLoss = React.useCallback(
+    () =>
+      serial(async () => {
+        const pending = pointLoss;
+        const current = docRef.current;
+        if (!pending || !current) return;
+        const item = current.items.find((row) => row.id === pending.itemId);
+        try {
+          if (item) {
+            const key = `item:${item.id}`;
+            const seq = edits.current.get(key) ?? 0;
+            const saved = await api.saveItem(
+              current.worksheet.id,
+              current.worksheet.version,
+              item,
+              true,
+            );
+            if ((edits.current.get(key) ?? 0) === seq) {
+              dirtyItems.current.delete(item.id);
+            }
+            commit((now) => ({
+              ...now,
+              worksheet: {
+                ...now.worksheet,
+                version: now.worksheet.version + 1,
+              },
+              items:
+                (edits.current.get(key) ?? 0) === seq
+                  ? now.items.map((row) =>
+                      row.id === saved.id ? { ...row, ...saved } : row,
+                    )
+                  : now.items,
+            }));
+          }
+          blocked.current = false;
+          setPointLoss(null);
+          await saveDirty();
+        } catch (err) {
+          reportErrorRef.current(err);
+        }
+      }),
+    [api, commit, pointLoss, saveDirty, serial],
+  );
+
+  /**
    * Run a structural operation after all pending saves have landed, with the
    * then-current document. Throws UnsavedEditsError if a save failed.
    */
@@ -393,6 +459,10 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
   );
 
   const reportError = React.useCallback((err: unknown) => {
+    if (err instanceof EditorRequestError && err.pointLoss) {
+      setError(pointLossMessage(err.pointLoss));
+      return;
+    }
     if (err instanceof UnsavedEditsError) {
       setError(err.message);
       return;
@@ -406,6 +476,9 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     setError(requestErrorMessage(err, "Something went wrong"));
   }, []);
 
+  const reportErrorRef = React.useRef(reportError);
+  reportErrorRef.current = reportError;
+
   const latest = React.useCallback(() => docRef.current, []);
 
   return {
@@ -413,6 +486,8 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     latest,
     status,
     conflict,
+    pointLoss,
+    confirmPointLoss,
     error,
     setError,
     unsaved: status !== "saved",
@@ -429,4 +504,12 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     run,
     reportError,
   };
+}
+
+/** "This change lowers 3 students' points." */
+export function pointLossMessage(losses: PointLoss[]): string {
+  const n = losses.length;
+  return n === 1
+    ? "This change lowers 1 student's points."
+    : `This change lowers ${n} students' points.`;
 }

@@ -235,6 +235,7 @@ function Inline({
           value={blanks?.[node.id] ?? ""}
           onChange={(text) => onBlank?.(node.id, text)}
           locked={blanksLocked}
+          label={`Blank ${node.id}`}
           compact
           className={cn(
             "mx-1 align-baseline",

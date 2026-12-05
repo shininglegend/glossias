@@ -54,7 +54,7 @@ func TestPopuliCSV(t *testing.T) {
 		{UserID: "a", Email: "ada,lovelace@school.edu", Name: "Ada"},
 		{UserID: "b", Name: "No Email"},
 	}, []GradebookWorksheet{
-		{ID: 1, Code: "7.1", ExpectedPoints: float64Ptr(20)},
+		{ID: 1, Code: "7.1", ExpectedPoints: ptr(20.0)},
 		{ID: 2, Code: "7.2"},
 	}, []Score{
 		{UserID: "a", WorksheetID: 1, Status: ScoreGraded, Points: 15, MaxPoints: 20},
@@ -89,5 +89,3 @@ func TestPlainTextAndDuration(t *testing.T) {
 		t.Fatalf("meta = %q %q", label, pair)
 	}
 }
-
-func float64Ptr(v float64) *float64 { return &v }

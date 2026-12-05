@@ -1,7 +1,7 @@
 -- +goose Up
 -- The importer creates a library row for every named resource before the
 -- professor uploads a file or pastes a link. That placeholder has no source.
--- 00033 already dropped worksheet_media_has_source so those library
+-- 00022 already dropped worksheet_media_has_source so those library
 -- placeholders exist. Put the check back in a form that still allows an
 -- empty row, and still rejects a bucket without a path (or a path without a
 -- bucket) unless a url or a story already identifies the media.
@@ -16,7 +16,7 @@ ALTER TABLE worksheet_media
     );
 
 -- +goose Down
--- Return to 00033, which left the table with no source check. Do not restore
--- the strict check or delete empty rows: 00033's down is what puts the strict
+-- Return to 00022, which left the table with no source check. Do not restore
+-- the strict check or delete empty rows: 00022's down is what puts the strict
 -- check back, and library placeholders are those empty rows.
 ALTER TABLE worksheet_media DROP CONSTRAINT IF EXISTS worksheet_media_has_source;

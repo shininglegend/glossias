@@ -2,7 +2,6 @@ package worksheets
 
 import (
 	"net/http"
-	"strconv"
 
 	"glossias/src/auth"
 	ws "glossias/src/pkg/worksheets"
@@ -19,7 +18,7 @@ func (h *Handler) registerComposeRoutes(r *mux.Router) {
 }
 
 func (h *Handler) worksheetTemplates(w http.ResponseWriter, r *http.Request) {
-	courseID, ok := h.courseID(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return
 	}
@@ -54,7 +53,7 @@ type templateApplyBody struct {
 }
 
 func (h *Handler) worksheetFromTemplate(w http.ResponseWriter, r *http.Request) {
-	courseID, ok := h.courseID(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return
 	}
@@ -76,7 +75,7 @@ type copySetBody struct {
 }
 
 func (h *Handler) copyWorksheetSet(w http.ResponseWriter, r *http.Request) {
-	courseID, ok := h.courseID(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return
 	}
@@ -151,16 +150,4 @@ func (h *Handler) copyWorksheet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.ok(w, copied)
-}
-
-func (h *Handler) courseID(w http.ResponseWriter, r *http.Request) (int, bool) {
-	courseID, err := strconv.Atoi(mux.Vars(r)["id"])
-	if err != nil || courseID < 1 {
-		h.fail(w, http.StatusBadRequest, "invalid course id")
-		return 0, false
-	}
-	if !h.allow(w, r, courseID) {
-		return 0, false
-	}
-	return courseID, true
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"glossias/src/pkg/testdb/seed"
+	ws "glossias/src/pkg/worksheets"
 )
 
 // Case is one measured request.
@@ -261,6 +262,37 @@ func (f *fixtures) cases() []Case {
 		add(Case{Name: "admin/gradebook/other-admin", Method: "GET", Path: gb, As: otherAdmin, Want: http.StatusForbidden})
 	}
 
+	// Worksheet editor, library, charts, and review queue (W7, W9-W11).
+	editor := fmt.Sprintf("/api/admin/worksheets/%d", f.draftSheet.ID)
+	review := fmt.Sprintf("/api/admin/worksheets/%d/review", f.sheet.ID)
+	charts := fmt.Sprintf("/api/admin/courses/%d/charts", f.sheet.CourseID)
+	library := fmt.Sprintf("/api/admin/worksheets/library?course_id=%d", f.sheet.CourseID)
+	add(
+		Case{Name: "admin/worksheet-editor/course-admin", Method: "GET", Path: editor + "/editor", As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/worksheet-editor/student-denied", Method: "GET", Path: editor + "/editor", As: f.paid, Want: http.StatusForbidden},
+		Case{Name: "admin/worksheet-revisions/course-admin", Method: "GET", Path: editor + "/revisions", As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/worksheet-list/course-admin", Method: "GET", Path: fmt.Sprintf("/api/admin/courses/%d/worksheets", f.sheet.CourseID), As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/worksheet-review/course-admin", Method: "GET", Path: review, As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/worksheet-charts/course-admin", Method: "GET", Path: charts, As: f.sheetAdmin, Want: 200},
+		Case{Name: "admin/worksheet-library/course-admin", Method: "GET", Path: library, As: f.sheetAdmin, Want: 200},
+		// An item id from another worksheet is not found through this one,
+		// even for a super admin and with the right version for its own sheet.
+		Case{Name: "admin-write/worksheet-item-delete/cross-worksheet", Method: "DELETE",
+			Path: fmt.Sprintf("%s/items/%d?version=1", editor, f.sheet.ResponseItemID),
+			As:   f.super, Mutates: true, Want: http.StatusNotFound},
+	)
+	if otherAdmin != "" {
+		add(
+			Case{Name: "admin/worksheet-editor/other-admin", Method: "GET", Path: editor + "/editor", As: otherAdmin, Want: http.StatusForbidden},
+			Case{Name: "admin/worksheet-review/other-admin", Method: "GET", Path: review, As: otherAdmin, Want: http.StatusForbidden},
+			Case{Name: "admin/worksheet-charts/other-admin", Method: "GET", Path: charts, As: otherAdmin, Want: http.StatusForbidden},
+			Case{Name: "admin/worksheet-library/other-admin", Method: "GET", Path: library, As: otherAdmin, Want: http.StatusForbidden},
+			Case{Name: "admin-write/worksheet-item-delete/other-admin", Method: "DELETE",
+				Path: fmt.Sprintf("%s/items/%d?version=1", editor, f.draftSheet.ResponseItemID),
+				As:   otherAdmin, Mutates: true, Want: http.StatusForbidden},
+		)
+	}
+
 	// Student writes.
 	add(
 		Case{Name: "write/check-vocab/paid", Method: "POST", Path: s + "/check-vocab", As: f.paid, Mutates: true,
@@ -362,6 +394,11 @@ func (f *fixtures) unenrolledEmails() []string {
 }
 
 func worksheetImportBody(courseID int) map[string]any {
+	// A real chart: the import validates charts against the chart schemas.
+	def, key, err := ws.BuildChartFromTable("qatal", "\tאתה\nמָצָא\tמָצָאתָ")
+	if err != nil {
+		panic(err)
+	}
 	return map[string]any{
 		"courseId": courseID,
 		"worksheet": map[string]any{
@@ -381,8 +418,8 @@ func worksheetImportBody(courseID int) map[string]any {
 		"media": []any{map[string]any{"name": "W12 Import Clip", "kind": "video"}},
 		"charts": []any{map[string]any{
 			"key":        "12-paal-qatal",
-			"definition": map[string]any{"shape": "qatal"},
-			"answerKey":  map[string]any{"cells": map[string]any{}},
+			"definition": def,
+			"answerKey":  key,
 		}},
 	}
 }

@@ -47,12 +47,15 @@ func (e *PointLossError) Unwrap() error { return ErrPointLoss }
 
 // ReviewAnswer is one student's answer waiting on the teacher.
 type ReviewAnswer struct {
-	UserID       string          `json:"userId"`
-	PartKey      string          `json:"partKey,omitempty"`
-	Value        json.RawMessage `json:"value"`
-	Feedback     string          `json:"feedback,omitempty"`
-	AIConfidence *float64        `json:"aiConfidence,omitempty"`
-	UpdatedAt    time.Time       `json:"updatedAt"`
+	UserID  string          `json:"userId"`
+	PartKey string          `json:"partKey,omitempty"`
+	Value   json.RawMessage `json:"value"`
+	// State is pending_teacher, or pending_ai for an answer whose AI job
+	// has not settled after ten minutes (lost job or no AI service).
+	State        string    `json:"state"`
+	Feedback     string    `json:"feedback,omitempty"`
+	AIConfidence *float64  `json:"aiConfidence,omitempty"`
+	UpdatedAt    time.Time `json:"updatedAt"`
 }
 
 // ReviewGroup is one item and every answer in the class still waiting on it.
@@ -123,7 +126,7 @@ func ListReviewQueue(ctx context.Context, worksheetID int) (ReviewQueue, error) 
 			index[id] = at
 		}
 		out.Groups[at].Answers = append(out.Groups[at].Answers, ReviewAnswer{
-			UserID: row.UserID, PartKey: row.PartKey, Value: rawMessage(row.Value),
+			UserID: row.UserID, PartKey: row.PartKey, Value: rawMessage(row.Value), State: row.State,
 			Feedback: textOf(row.Feedback), AIConfidence: float4Ptr(row.AiConfidence),
 			UpdatedAt: timeOf(row.UpdatedAt),
 		})
@@ -176,8 +179,10 @@ func ApplyReview(ctx context.Context, actor string, itemID int, verdicts []Revie
 			}
 			applied.Promoted = true
 		}
+		// Only a key change re-grades the rest of the class. A plain
+		// verdict touches the students it names and nobody else.
 		var graded int
-		graded, jobs, err = regradeItem(txCtx, item, sheet, confirm, verdicts, actor)
+		graded, jobs, err = regradeItem(txCtx, item, sheet, confirm, verdicts, actor, promoted)
 		applied.Graded = graded
 		return err
 	})
@@ -192,20 +197,32 @@ func ApplyReview(ctx context.Context, actor string, itemID int, verdicts []Revie
 
 // regradeItem grades stored answers against the item's current key and writes
 // the rows that changed. overlays are teacher verdicts and win over the
-// automatic result. A lower point total is refused unless confirm is set.
-func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, overlays []ReviewVerdict, actor string) (int, []aiJob, error) {
-	rows, err := queries.ListWorksheetResponsesByItem(ctx, int32(item.ID))
+// automatic result. class re-grades every answer already graded (after a key
+// or grading change); without it only the overlay students are touched. A
+// teacher verdict is never replaced by the automatic grade. A lower point
+// total is refused unless confirm is set.
+//
+// Score rows are locked before any answer is written, the same order the AI
+// settle uses, and the answers are read again under those locks so the plan
+// is not computed from rows another transaction has just settled.
+func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, overlays []ReviewVerdict, actor string, class bool) (int, []aiJob, error) {
+	responses, err := itemResponses(ctx, item.ID)
 	if err != nil {
 		return 0, nil, err
 	}
-	responses, err := responsesOf(rows)
+	users, err := regradeCandidates(responses, overlays, class)
+	if err != nil || len(users) == 0 {
+		return 0, nil, err
+	}
+	locked, err := lockScores(ctx, item.WorksheetID, users)
 	if err != nil {
 		return 0, nil, err
 	}
-	if len(responses) == 0 && len(overlays) == 0 {
-		return 0, nil, nil
+	responses, err = itemResponses(ctx, item.ID)
+	if err != nil {
+		return 0, nil, err
 	}
-	plans, losses, err := planGrades(ctx, item, sheet, responses, overlays)
+	plans, losses, err := planGrades(ctx, item, sheet, responses, overlays, class)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -215,10 +232,61 @@ func regradeItem(ctx context.Context, item Item, sheet Worksheet, confirm bool, 
 	if len(plans) == 0 {
 		return 0, nil, nil
 	}
-	if err := writePlans(ctx, item, plans, actor); err != nil {
+	if err := writePlans(ctx, item, plans, actor, locked); err != nil {
 		return 0, nil, err
 	}
 	return len(plans), aiJobsFor(item, sheet, plans), nil
+}
+
+func itemResponses(ctx context.Context, itemID int) ([]Response, error) {
+	rows, err := queries.ListWorksheetResponsesByItem(ctx, int32(itemID))
+	if err != nil {
+		return nil, err
+	}
+	return responsesOf(rows)
+}
+
+// regradeCandidates lists the students a regrade may write: the overlay
+// students, plus every student with a graded answer when class is set.
+func regradeCandidates(responses []Response, overlays []ReviewVerdict, class bool) ([]string, error) {
+	answered := map[string]bool{}
+	for _, response := range responses {
+		if response.PartKey == "" {
+			answered[response.UserID] = true
+		}
+	}
+	var users []string
+	seen := map[string]bool{}
+	add := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			users = append(users, id)
+		}
+	}
+	for _, verdict := range overlays {
+		if verdict.UserID == "" {
+			return nil, fmt.Errorf("%w: verdict user", ErrInvalid)
+		}
+		if !answered[verdict.UserID] {
+			return nil, fmt.Errorf("%w: no answer from %s", ErrInvalid, verdict.UserID)
+		}
+		add(verdict.UserID)
+	}
+	if class {
+		for _, response := range responses {
+			if response.PartKey == "" && classRegradable(response) {
+				add(response.UserID)
+			}
+		}
+	}
+	return users, nil
+}
+
+// classRegradable reports whether a key change may re-grade this answer. An
+// answer the student has not checked stays theirs to check, and a teacher
+// verdict always wins.
+func classRegradable(response Response) bool {
+	return response.State != StateSaved && response.VerdictSource != "teacher"
 }
 
 type gradePlan struct {
@@ -233,7 +301,7 @@ type gradePlan struct {
 	event    string
 }
 
-func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Response, overlays []ReviewVerdict) ([]gradePlan, []PointLoss, error) {
+func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Response, overlays []ReviewVerdict, class bool) ([]gradePlan, []PointLoss, error) {
 	byUser := map[string]Response{}
 	for _, response := range responses {
 		if response.PartKey == "" {
@@ -262,19 +330,31 @@ func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Res
 			continue
 		}
 		seen[response.UserID] = true
+		verdict, teacher := overlay[response.UserID]
+		if !teacher && (!class || !classRegradable(response)) {
+			continue
+		}
 		plan, err := automaticPlan(charts, item, sheet, response)
 		if err != nil {
 			return nil, nil, err
 		}
 		event := "regrade"
-		if verdict, ok := overlay[response.UserID]; ok {
+		if teacher {
 			plan, err = teacherPlan(item, plan, verdict)
 			if err != nil {
 				return nil, nil, err
 			}
 			event = "teacher_grade"
-		} else if !gradeChanged(response, plan) {
-			continue
+		} else {
+			// The AI already settled this answer and the new key does not
+			// settle it outright: the AI verdict stands rather than the
+			// answer going back into a queue.
+			if response.VerdictSource == "ai" && pendingState(plan.state) {
+				continue
+			}
+			if !gradeChanged(response, plan) {
+				continue
+			}
 		}
 		plan.event = event
 		before := awardedPoints(response)
@@ -285,6 +365,10 @@ func planGrades(ctx context.Context, item Item, sheet Worksheet, responses []Res
 		plans = append(plans, plan)
 	}
 	return plans, losses, nil
+}
+
+func pendingState(state string) bool {
+	return state == StatePendingAI || state == StatePendingTeacher
 }
 
 func automaticPlan(charts chartIndex, item Item, sheet Worksheet, response Response) (gradePlan, error) {
@@ -376,7 +460,7 @@ func awardedOf(state string, points *float64) float64 {
 	return *points
 }
 
-func writePlans(ctx context.Context, item Item, plans []gradePlan, actor string) error {
+func writePlans(ctx context.Context, item Item, plans []gradePlan, actor string, locked map[string]Score) error {
 	n := len(plans)
 	users := make([]string, n)
 	parts := make([]string, n)
@@ -422,23 +506,49 @@ func writePlans(ctx context.Context, item Item, plans []gradePlan, actor string)
 	}); err != nil {
 		return err
 	}
-	return refreshScores(ctx, item.WorksheetID, ids)
+	return refreshLockedScores(ctx, item.WorksheetID, ids, locked)
 }
 
+// refreshScores recomputes the gradebook rows of these students.
 func refreshScores(ctx context.Context, worksheetID int, userIDs []string) error {
 	if len(userIDs) == 0 {
 		return nil
 	}
+	locked, err := lockScores(ctx, worksheetID, userIDs)
+	if err != nil {
+		return err
+	}
+	return refreshLockedScores(ctx, worksheetID, userIDs, locked)
+}
+
+// lockScores creates any missing score rows and locks them FOR UPDATE.
+func lockScores(ctx context.Context, worksheetID int, userIDs []string) (map[string]Score, error) {
 	if err := queries.EnsureWorksheetScores(ctx, db.EnsureWorksheetScoresParams{
 		WorksheetID: int32(worksheetID), UserIds: userIDs,
 	}); err != nil {
-		return err
+		return nil, err
 	}
-	locked, err := queries.LockWorksheetScoresForUsers(ctx, db.LockWorksheetScoresForUsersParams{
+	rows, err := queries.LockWorksheetScoresForUsers(ctx, db.LockWorksheetScoresForUsersParams{
 		WorksheetID: int32(worksheetID), UserIds: userIDs,
 	})
 	if err != nil {
-		return err
+		return nil, err
+	}
+	scores := make(map[string]Score, len(rows))
+	for _, row := range rows {
+		score, err := toScore(row)
+		if err != nil {
+			return nil, err
+		}
+		scores[score.UserID] = score
+	}
+	return scores, nil
+}
+
+// refreshLockedScores recomputes score rows the caller already locked.
+func refreshLockedScores(ctx context.Context, worksheetID int, userIDs []string, scores map[string]Score) error {
+	if len(userIDs) == 0 {
+		return nil
 	}
 	items, err := ListItems(ctx, worksheetID)
 	if err != nil {
@@ -457,14 +567,6 @@ func refreshScores(ctx context.Context, worksheetID int, userIDs []string) error
 	byUser := map[string][]Response{}
 	for _, response := range responses {
 		byUser[response.UserID] = append(byUser[response.UserID], response)
-	}
-	scores := map[string]Score{}
-	for _, row := range locked {
-		score, err := toScore(row)
-		if err != nil {
-			return err
-		}
-		scores[score.UserID] = score
 	}
 	params := db.UpsertWorksheetScoresParams{WorksheetID: int32(worksheetID)}
 	for _, userID := range userIDs {
@@ -553,7 +655,7 @@ func promoteAnswers(item Item, sheet Worksheet, responses []Response, verdicts [
 	}
 	settings := ParseSettings(sheet.Settings)
 	marks := grading.EffectiveGradedMarks(settings.GradedMarks, item.GradedMarks)
-	lang := answerLang(sheet.LanguageCode, configuredLanguage(item.Config))
+	lang := grading.AnswerLanguage(sheet.LanguageCode, configuredLanguage(item.Config))
 	key := item.AnswerKey
 	changed := false
 	for _, verdict := range want {

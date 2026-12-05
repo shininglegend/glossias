@@ -14,12 +14,15 @@ export interface PassageUnit {
   text: string;
 }
 
-// Vowels (including qamets qatan) and cantillation. Letters, dagesh, and
-// shin/sin dots stay, so "vowels off" is still readable Hebrew.
-const HIDDEN_MARKS = /[\u0591-\u05AF\u05B0-\u05BB\u05C7]/g;
+// The Hebrew mark ranges a passage can hide (WORKSHEETS.md "Graded marks").
+// Letters, dagesh, and shin/sin dots always stay, so the text stays readable.
+export const HIDDEN_CANTILLATION = /[\u0591-\u05AF]/g;
+// Vowels, including qamets qatan.
+export const HIDDEN_VOWELS = /[\u05B0-\u05BB\u05C7]/g;
 
+/** Vowels and cantillation off, as the student passage view shows them. */
 export function hideVowels(text: string): string {
-  return text.replace(HIDDEN_MARKS, "");
+  return text.replace(HIDDEN_CANTILLATION, "").replace(HIDDEN_VOWELS, "");
 }
 
 export function passageLines(raw: unknown): DisplayLine[] {

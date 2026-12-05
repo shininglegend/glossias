@@ -1,5 +1,12 @@
-import { useCallback, useMemo } from "react";
-import { useAuthenticatedFetch } from "../lib/authFetch";
+import { useMemo } from "react";
+import {
+  HIDDEN_CANTILLATION,
+  HIDDEN_VOWELS,
+} from "~/lib/worksheets/student/passage";
+import { useWorksheetRequest } from "~/services/worksheetRequest";
+import type { PassageLine } from "~/types/worksheetStudent";
+
+export type { PassageLine };
 
 export interface LibraryMedia {
   id: number;
@@ -11,12 +18,6 @@ export interface LibraryMedia {
   filePath?: string;
   storyId?: number;
   missing: boolean;
-}
-
-export interface PassageLine {
-  label: string;
-  text: string;
-  tokens: string[];
 }
 
 export interface LibraryPassage {
@@ -88,33 +89,8 @@ export const MEDIA_KINDS = [
   "glossias_story",
 ] as const;
 
-interface APIResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
-
-async function read<T>(response: Response): Promise<T> {
-  const body = (await response.json().catch(() => ({}))) as APIResponse<T>;
-  if (!response.ok || body.success === false) {
-    throw new Error(body.error || `HTTP ${response.status}`);
-  }
-  return body.data as T;
-}
-
 export function useWorksheetLibraryApi() {
-  const authenticatedFetch = useAuthenticatedFetch();
-
-  const send = useCallback(
-    async function send<T>(path: string, init: RequestInit = {}): Promise<T> {
-      const response = await authenticatedFetch(path, init);
-      if (response.status === 204) {
-        return undefined as T;
-      }
-      return read<T>(response);
-    },
-    [authenticatedFetch],
-  );
+  const send = useWorksheetRequest();
 
   return useMemo(
     () => ({
@@ -352,12 +328,8 @@ export function stripDisplayMarks(
   showVowels: boolean,
   showCantillation: boolean,
 ): string {
-  let out = "";
-  for (const ch of text) {
-    const c = ch.codePointAt(0) ?? 0;
-    if (!showCantillation && c >= 0x0591 && c <= 0x05af) continue;
-    if (!showVowels && ((c >= 0x05b0 && c <= 0x05bb) || c === 0x05c7)) continue;
-    out += ch;
-  }
+  let out = text;
+  if (!showCantillation) out = out.replace(HIDDEN_CANTILLATION, "");
+  if (!showVowels) out = out.replace(HIDDEN_VOWELS, "");
   return out;
 }

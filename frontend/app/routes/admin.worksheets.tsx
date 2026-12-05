@@ -7,7 +7,7 @@ import Label from "~/components/ui/Label";
 import { Card, CardContent } from "~/components/ui/Card";
 import { pageMeta } from "~/lib/pageTitle";
 import { useWorksheetEditorApi } from "~/services/worksheetEditorApi";
-import type { EditorSheet } from "~/lib/worksheets/editor";
+import { worksheetLanguages, type EditorSheet } from "~/lib/worksheets/editor";
 import { weeklyTemplates } from "~/lib/worksheets/quickentry";
 
 export function meta() {
@@ -21,6 +21,7 @@ export default function AdminWorksheets() {
   const [sheets, setSheets] = React.useState<EditorSheet[]>([]);
   const [code, setCode] = React.useState("");
   const [title, setTitle] = React.useState("");
+  const [language, setLanguage] = React.useState("he");
   const [template, setTemplate] = React.useState("weekly-a");
   const [story, setStory] = React.useState("");
   const [chapter, setChapter] = React.useState("");
@@ -43,8 +44,19 @@ export default function AdminWorksheets() {
 
   async function create() {
     if (!courseId || !code.trim()) return;
-    const sheet = await api.create(courseId, code.trim(), title.trim(), "he");
-    navigate(`/admin/worksheets/${sheet.id}`);
+    try {
+      const sheet = await api.create(
+        courseId,
+        code.trim(),
+        title.trim(),
+        language,
+      );
+      navigate(`/admin/worksheets/${sheet.id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not create the worksheet",
+      );
+    }
   }
 
   async function fromTemplate() {
@@ -112,6 +124,21 @@ export default function AdminWorksheets() {
               onChange={(event) => setTitle(event.target.value)}
             />
           </div>
+          <div>
+            <Label htmlFor="new-language">Language</Label>
+            <select
+              id="new-language"
+              className="h-9 w-full rounded-md border border-slate-300 px-2 text-sm"
+              value={language}
+              onChange={(event) => setLanguage(event.target.value)}
+            >
+              {worksheetLanguages.map((row) => (
+                <option key={row.code} value={row.code}>
+                  {row.label}
+                </option>
+              ))}
+            </select>
+          </div>
           <Button
             type="button"
             onClick={() => void create()}
@@ -164,10 +191,15 @@ export default function AdminWorksheets() {
             type="button"
             variant="secondary"
             onClick={() => void fromTemplate()}
-            disabled={!courseId}
+            disabled={!courseId || language !== "he"}
           >
             New from template
           </Button>
+          {language !== "he" && (
+            <p className="text-xs text-slate-600">
+              The weekly templates are Hebrew only.
+            </p>
+          )}
           <div>
             <Label htmlFor="dest-course">
               Copy this course's worksheets to

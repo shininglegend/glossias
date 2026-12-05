@@ -29,10 +29,10 @@ func TestReviewQueueBudget(t *testing.T) {
 		pgtype.Text{}, now, now,
 	}}, nil)
 	mock.StubQuery("name: ListPendingTeacherQueue", [][]any{
-		{"student-a", int32(9), "", []byte(`{"text":"beta"}`), pgtype.Text{String: "Close.", Valid: true},
+		{"student-a", int32(9), "", []byte(`{"text":"beta"}`), "pending_teacher", pgtype.Text{String: "Close.", Valid: true},
 			pgtype.Float4{Float32: 0.4, Valid: true}, now, int32(1), "response", points, "auto_then_ai",
 			[]byte(`{"language":"en"}`), []byte(`{"accepted":["alpha"]}`)},
-		{"student-b", int32(9), "", []byte(`{"text":"gama"}`), pgtype.Text{},
+		{"student-b", int32(9), "", []byte(`{"text":"gama"}`), "pending_ai", pgtype.Text{},
 			pgtype.Float4{}, now, int32(1), "response", points, "auto_then_ai",
 			[]byte(`{"language":"en"}`), []byte(`{"accepted":["alpha"]}`)},
 	}, nil)
@@ -51,7 +51,8 @@ func TestReviewQueueBudget(t *testing.T) {
 	if !body.Success || len(body.Data.Groups) != 1 || len(body.Data.Groups[0].Answers) != 2 {
 		t.Fatalf("queue = %+v", body.Data)
 	}
-	if body.Data.Groups[0].ItemID != 9 || body.Data.Groups[0].Answers[0].UserID != "student-a" {
+	if body.Data.Groups[0].ItemID != 9 || body.Data.Groups[0].Answers[0].UserID != "student-a" ||
+		body.Data.Groups[0].Answers[1].State != "pending_ai" {
 		t.Fatalf("group = %+v", body.Data.Groups[0])
 	}
 }

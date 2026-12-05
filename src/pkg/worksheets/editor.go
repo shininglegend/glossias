@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
+	"glossias/schemas/worksheets"
 	"glossias/src/pkg/generated/db"
 	"glossias/src/pkg/models"
 )
@@ -24,6 +28,7 @@ const (
 	IssuePictureFacts = "picture_facts"
 	IssueMixedScript  = "mixed_script"
 	IssueReviewFlag   = "review_flag"
+	IssueMissingChart = "missing_chart"
 )
 
 // CheckIssue is one publish-checklist row. Blocking issues refuse publish.
@@ -57,8 +62,9 @@ func (e *PublishError) Error() string { return "publish blocked" }
 func (e *PublishError) Unwrap() error { return ErrInvalid }
 
 // ChecklistFor reports publish blockers and warnings for a worksheet already
-// loaded. Media and passages are the course library rows those items cite.
-func ChecklistFor(sheet Worksheet, items []Item, media []Media, passages []Passage) Checklist {
+// loaded. Media, passages, and charts are the course library rows those items
+// cite (charts need only ID and Key).
+func ChecklistFor(sheet Worksheet, items []Item, media []Media, passages []Passage, charts []Chart) Checklist {
 	out := Checklist{Errors: []CheckIssue{}, Warnings: []CheckIssue{}}
 	children := map[int]int{}
 	for _, item := range items {
@@ -81,6 +87,9 @@ func ChecklistFor(sheet Worksheet, items []Item, media []Media, passages []Passa
 		}
 		if needsKey(item) && !keyHasAnswer(item.AnswerKey) && !chartBacked(item.Config) {
 			out.Errors = append(out.Errors, CheckIssue{Code: IssueMissingKey, ItemID: item.ID, Message: "auto-graded item has no answer key"})
+		}
+		if ref, ok, err := parseChartRef(item.Config); err == nil && ok && !chartResolves(ref, charts) {
+			out.Errors = append(out.Errors, CheckIssue{Code: IssueMissingChart, ItemID: item.ID, Message: "chart reference does not match a chart in this course"})
 		}
 		for _, id := range mediaIDs(item.Config) {
 			row, ok := mediaByID[id]
@@ -134,12 +143,28 @@ func LoadEditor(ctx context.Context, id int) (EditorDoc, error) {
 	if err != nil {
 		return EditorDoc{}, err
 	}
+	var charts []Chart
+	if slices.ContainsFunc(items, func(item Item) bool { return chartBacked(item.Config) }) {
+		rows, err := queries.ListWorksheetChartRefs(ctx, int32(sheet.CourseID))
+		if err != nil {
+			return EditorDoc{}, err
+		}
+		for _, row := range rows {
+			charts = append(charts, Chart{ID: int(row.ChartID), Key: row.ChartKey})
+		}
+	}
 	return EditorDoc{
 		Worksheet: sheet,
 		Items:     items,
 		Started:   int(started),
-		Checklist: ChecklistFor(sheet, items, media, passages),
+		Checklist: ChecklistFor(sheet, items, media, passages, charts),
 	}, nil
+}
+
+func chartResolves(ref chartRef, charts []Chart) bool {
+	return slices.ContainsFunc(charts, func(c Chart) bool {
+		return (ref.Key != "" && c.Key == ref.Key) || (ref.ID > 0 && c.ID == ref.ID)
+	})
 }
 
 // Publish marks a worksheet published when the checklist has no errors, and
@@ -209,19 +234,34 @@ func RecordRevision(ctx context.Context, worksheetID int, userID, reason string)
 			return nil
 		}
 	}
+	_, err := recordRevisionDoc(ctx, worksheetID, userID, reason)
+	return err
+}
+
+// recordRevisionDoc stores a snapshot unconditionally and returns the editor
+// document it was taken from.
+func recordRevisionDoc(ctx context.Context, worksheetID int, userID, reason string) (EditorDoc, error) {
 	doc, err := LoadEditor(ctx, worksheetID)
 	if err != nil {
-		return err
+		return EditorDoc{}, err
 	}
+	if err := createSnapshotRevision(ctx, doc.Worksheet, doc.Items, reason, userID); err != nil {
+		return EditorDoc{}, err
+	}
+	return doc, nil
+}
+
+// createSnapshotRevision stores the {worksheet, items} snapshot Restore reads.
+func createSnapshotRevision(ctx context.Context, sheet Worksheet, items []Item, reason, userID string) error {
 	raw, err := json.Marshal(struct {
 		Worksheet Worksheet `json:"worksheet"`
 		Items     []Item    `json:"items"`
-	}{doc.Worksheet, doc.Items})
+	}{sheet, items})
 	if err != nil {
 		return err
 	}
 	_, err = CreateRevision(ctx, Revision{
-		WorksheetID: worksheetID,
+		WorksheetID: sheet.ID,
 		Snapshot:    raw,
 		Reason:      reason,
 		SavedBy:     userID,
@@ -239,8 +279,15 @@ func revisionDue(latest Revision, userID string, now time.Time) bool {
 
 // Restore replaces the worksheet's content with a revision. Item ids stay
 // put, so answers already stored stay attached. version is the editor's
-// current version.
-func Restore(ctx context.Context, worksheetID, revisionID, version int, userID string) (EditorDoc, error) {
+// current version. The worksheet keeps its current status and dates: a
+// revision saved as a draft does not unpublish a live worksheet, and a
+// published one does not skip the publish checklist. Items whose grading
+// changed are re-graded; a regrade that would lower awarded points is refused
+// with a *PointLossError unless confirm is set.
+//
+// The items are written back in one statement, so the query count does not
+// grow with the number of items, only with the items that need a regrade.
+func Restore(ctx context.Context, worksheetID, revisionID, version int, userID string, confirm bool) (EditorDoc, error) {
 	rev, err := GetRevision(ctx, revisionID)
 	if err != nil {
 		return EditorDoc{}, err
@@ -252,21 +299,22 @@ func Restore(ctx context.Context, worksheetID, revisionID, version int, userID s
 		Worksheet Worksheet `json:"worksheet"`
 		Items     []Item    `json:"items"`
 	}
-	if err := json.Unmarshal(rev.Snapshot, &snap); err != nil {
+	if err := json.Unmarshal(rev.Snapshot, &snap); err != nil || snap.Worksheet.Code == "" {
 		return EditorDoc{}, fmt.Errorf("%w: revision snapshot", ErrInvalid)
 	}
 	current, err := GetWorksheet(ctx, worksheetID)
 	if err != nil {
 		return EditorDoc{}, err
 	}
+	var jobs []aiJob
 	err = models.WithTransaction(ctx, func(txCtx context.Context) error {
-		if err := bumpVersion(txCtx, worksheetID, version); err != nil {
-			return err
-		}
 		sheet := snap.Worksheet
 		sheet.ID = worksheetID
 		sheet.CourseID = current.CourseID
-		sheet.Version = version + 1
+		sheet.Version = version
+		sheet.Status = current.Status
+		sheet.AvailableFrom = current.AvailableFrom
+		sheet.DueAt = current.DueAt
 		saved, err := UpdateWorksheet(txCtx, sheet)
 		if err != nil {
 			return err
@@ -283,54 +331,203 @@ func Restore(ctx context.Context, worksheetID, revisionID, version int, userID s
 			}
 			existing[item.ID] = item
 		}
-		keep := map[int]struct{}{}
-		for _, item := range snap.Items {
-			if _, ok := existing[item.ID]; !ok {
-				return fmt.Errorf("%w: revision item %d is gone", ErrInvalid, item.ID)
-			}
-			keep[item.ID] = struct{}{}
-			if existing[item.ID].DeletedAt != nil {
-				if err := queries.UndeleteWorksheetItem(txCtx, db.UndeleteWorksheetItemParams{
-					ItemID: int32(item.ID), WorksheetID: int32(worksheetID),
-				}); err != nil {
-					return err
-				}
-			}
-		}
-		for id, item := range existing {
-			if _, ok := keep[id]; ok || item.DeletedAt != nil {
-				continue
-			}
-			if _, err := queries.SoftDeleteWorksheetItem(txCtx, int32(id)); err != nil {
-				return err
-			}
-		}
-		ids := make([]int, len(snap.Items))
-		for i, item := range snap.Items {
-			ids[i] = item.ID
-		}
-		if err := placeItems(txCtx, worksheetID, ids, 1_000_000); err != nil {
+		items, err := restoreItems(txCtx, saved, existing, snap.Items)
+		if err != nil {
 			return err
 		}
-		next := saved.Version
-		for _, item := range snap.Items {
-			item.WorksheetID = worksheetID
-			item.WorksheetVersion = next
-			item.DeletedAt = nil
-			if _, err := UpdateItem(txCtx, item); err != nil {
+		keep := map[int]bool{}
+		for _, item := range items {
+			keep[item.ID] = true
+		}
+		var extras, keptLive []int32
+		var kept []int
+		for _, row := range rows {
+			id := int(row.ItemID)
+			switch {
+			case row.DeletedAt.Valid:
+			case keep[id]:
+				keptLive = append(keptLive, row.ItemID)
+				kept = append(kept, id)
+			default:
+				extras = append(extras, row.ItemID)
+			}
+		}
+		if len(extras) > 0 {
+			if err := queries.SoftDeleteWorksheetItemsByID(txCtx, db.SoftDeleteWorksheetItemsByIDParams{
+				WorksheetID: int32(worksheetID), ItemIds: extras,
+			}); err != nil {
 				return err
 			}
-			next++
+		}
+		// Move the live rows out of the way so the restored positions, and
+		// rows coming back from deletion, cannot hit the unique index.
+		if err := placeItems(txCtx, worksheetID, kept, 1_000_000); err != nil {
+			return err
+		}
+		if err := writeRestoredItems(txCtx, worksheetID, items); err != nil {
+			return err
+		}
+		var changed []Item
+		var changedIDs []int32
+		membership := len(extras) > 0 || len(keptLive) != len(items)
+		for _, item := range items {
+			if gradingChanged(existing[item.ID], item) {
+				changed = append(changed, item)
+				changedIDs = append(changedIDs, int32(item.ID))
+			}
+		}
+		if len(changed) > 0 {
+			if err := queries.DeleteWorksheetAIVerdictsByItems(txCtx, changedIDs); err != nil {
+				return err
+			}
+			answered, err := queries.ListItemsWithResponses(txCtx, changedIDs)
+			if err != nil {
+				return err
+			}
+			var losses []PointLoss
+			for _, item := range changed {
+				if !slices.Contains(answered, int32(item.ID)) {
+					continue
+				}
+				_, more, err := regradeItem(txCtx, item, saved, confirm, nil, userID, true)
+				var loss *PointLossError
+				if errors.As(err, &loss) {
+					losses = append(losses, loss.Losses...)
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				jobs = append(jobs, more...)
+			}
+			if len(losses) > 0 {
+				return &PointLossError{Losses: losses}
+			}
+		}
+		if membership || len(changed) > 0 {
+			return refreshWorksheetScores(txCtx, worksheetID)
 		}
 		return nil
 	})
 	if err != nil {
 		return EditorDoc{}, err
 	}
-	if err := RecordRevision(ctx, worksheetID, userID, "restore"); err != nil {
-		return EditorDoc{}, err
+	if svc := currentAIGrading(); svc != nil && len(jobs) > 0 {
+		svc.Enqueue(jobs)
 	}
-	return LoadEditor(ctx, worksheetID)
+	return recordRevisionDoc(ctx, worksheetID, userID, "restore")
+}
+
+// restoreItems validates a revision's items against the rows they restore,
+// in memory, and returns them ready to write.
+func restoreItems(ctx context.Context, sheet Worksheet, existing map[int]Item, snapItems []Item) ([]Item, error) {
+	byID := map[int]Item{}
+	children := map[int]int{}
+	for _, item := range snapItems {
+		if _, ok := existing[item.ID]; !ok {
+			return nil, fmt.Errorf("%w: revision item %d is gone", ErrInvalid, item.ID)
+		}
+		if _, dup := byID[item.ID]; dup {
+			return nil, fmt.Errorf("%w: revision item %d appears twice", ErrInvalid, item.ID)
+		}
+		byID[item.ID] = item
+		if item.ParentID != nil {
+			children[*item.ParentID]++
+		}
+	}
+	passages := map[int]bool{}
+	if slices.ContainsFunc(snapItems, func(item Item) bool { return item.PassageID != nil }) {
+		rows, err := ListPassages(ctx, sheet.CourseID)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range rows {
+			passages[p.ID] = true
+		}
+	}
+	var retyped []int32
+	out := make([]Item, len(snapItems))
+	for i, item := range snapItems {
+		item.WorksheetID = sheet.ID
+		item.DeletedAt = nil
+		if item.SchemaVersion == 0 {
+			item.SchemaVersion, _ = registry.SchemaVersion(item.Type)
+		}
+		if err := ValidateItem(item); err != nil {
+			return nil, err
+		}
+		if err := marksForLanguage(sheet.LanguageCode, item.GradedMarks); err != nil {
+			return nil, err
+		}
+		if item.PassageID != nil && !passages[*item.PassageID] {
+			return nil, fmt.Errorf("%w: passage is from another course", ErrInvalid)
+		}
+		if item.ParentID != nil {
+			parent, ok := byID[*item.ParentID]
+			if item.Type == TypeGroup || children[item.ID] > 0 || !ok || parent.Type != TypeGroup || parent.ParentID != nil {
+				return nil, fmt.Errorf("%w: revision item %d is nested wrongly", ErrInvalid, item.ID)
+			}
+		}
+		if existing[item.ID].Type != item.Type {
+			retyped = append(retyped, int32(item.ID))
+		}
+		out[i] = item
+	}
+	if len(retyped) > 0 {
+		answered, err := queries.ListItemsWithResponses(ctx, retyped)
+		if err != nil {
+			return nil, err
+		}
+		if len(answered) > 0 {
+			return nil, ErrItemHasAnswers
+		}
+	}
+	return out, nil
+}
+
+func writeRestoredItems(ctx context.Context, worksheetID int, items []Item) error {
+	if len(items) == 0 {
+		return nil
+	}
+	p := db.RestoreWorksheetItemsParams{WorksheetID: int32(worksheetID)}
+	for _, item := range items {
+		p.ItemIds = append(p.ItemIds, int32(item.ID))
+		p.ParentIds = append(p.ParentIds, int32(intOrZero(item.ParentID)))
+		p.Positions = append(p.Positions, int32(item.Position))
+		p.Types = append(p.Types, item.Type)
+		p.SchemaVersions = append(p.SchemaVersions, int32(item.SchemaVersion))
+		p.Configs = append(p.Configs, string(item.Config))
+		p.AnswerKeys = append(p.AnswerKeys, keyText(item.AnswerKey))
+		p.Points = append(p.Points, strconv.FormatFloat(item.Points, 'f', -1, 64))
+		p.Gradings = append(p.Gradings, item.Grading)
+		p.GradedMarks = append(p.GradedMarks, marksText(item.GradedMarks))
+		p.PassageIds = append(p.PassageIds, int32(intOrZero(item.PassageID)))
+		p.ReviewFlags = append(p.ReviewFlags, strings.Join(item.ReviewFlags, ","))
+	}
+	n, err := queries.RestoreWorksheetItems(ctx, p)
+	if err != nil {
+		return dbErr(err)
+	}
+	if int(n) != len(items) {
+		return fmt.Errorf("%w: could not restore every item", ErrInvalid)
+	}
+	return nil
+}
+
+// marksText encodes a graded-marks override for the batch item queries:
+// "-" is no override (NULL), "" an empty override.
+func marksText(marks []string) string {
+	if marks == nil {
+		return "-"
+	}
+	return strings.Join(marks, ",")
+}
+
+func intOrZero(v *int) int {
+	if v == nil {
+		return 0
+	}
+	return *v
 }
 
 // DefaultItem is a valid empty item of this type. The answer key is left

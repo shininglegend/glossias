@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { useUserContext, isUserAdminOfCourses } from "~/contexts/UserContext";
 import { useAuthenticatedFetch } from "~/lib/authFetch";
+import {
+  requestErrorMessage,
+  useWorksheetRequest,
+} from "~/services/worksheetRequest";
 import { useCoursesApi, type CourseSection } from "~/services/coursesApi";
 import CourseSelector from "~/components/ui/CourseSelector";
 import Button from "~/components/ui/Button";
@@ -98,6 +102,7 @@ function answerText(value: unknown) {
 export default function Gradebook() {
   const { userInfo, loading } = useUserContext();
   const authenticatedFetch = useAuthenticatedFetch();
+  const request = useWorksheetRequest();
   const coursesApi = useCoursesApi();
   const [courseId, setCourseId] = useState<number | undefined>();
   const [sections, setSections] = useState<CourseSection[]>([]);
@@ -148,19 +153,11 @@ export default function Gradebook() {
     const sectionQuery = encodeURIComponent(section || "all");
     const matrixURL = `/api/admin/worksheets/gradebook?course_id=${courseId}&section=${sectionQuery}`;
     const speedURL = `/api/admin/worksheets/gradebook/reading-speed?course_id=${courseId}&section=${sectionQuery}`;
-    Promise.all([authenticatedFetch(matrixURL), authenticatedFetch(speedURL)])
-      .then(async ([matrixRes, speedRes]) => {
-        const matrixJSON = await matrixRes.json();
-        const speedJSON = await speedRes.json();
+    Promise.all([request<Matrix>(matrixURL), request<Reading[]>(speedURL)])
+      .then(([matrixData, speedData]) => {
         if (cancelled) return;
-        if (!matrixRes.ok || !matrixJSON.success) {
-          throw new Error(matrixJSON.error || `HTTP ${matrixRes.status}`);
-        }
-        if (!speedRes.ok || !speedJSON.success) {
-          throw new Error(speedJSON.error || `HTTP ${speedRes.status}`);
-        }
-        setMatrix(matrixJSON.data);
-        setSpeeds(speedJSON.data ?? []);
+        setMatrix(matrixData);
+        setSpeeds(speedData ?? []);
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -176,22 +173,22 @@ export default function Gradebook() {
     return () => {
       cancelled = true;
     };
-  }, [courseId, section, authenticatedFetch]);
+  }, [courseId, section, request]);
 
   async function openCell(userId: string, worksheetId: number) {
     if (!courseId) return;
     setSelected({ userId, worksheetId });
     setError(null);
-    const res = await authenticatedFetch(
-      `/api/admin/worksheets/${worksheetId}/students/${encodeURIComponent(userId)}?course_id=${courseId}`,
-    );
-    const json = await res.json();
-    if (!res.ok || !json.success) {
+    try {
+      setDetail(
+        await request<Detail>(
+          `/api/admin/worksheets/${worksheetId}/students/${encodeURIComponent(userId)}?course_id=${courseId}`,
+        ),
+      );
+    } catch (err) {
       setDetail(null);
-      setError(json.error || `HTTP ${res.status}`);
-      return;
+      setError(requestErrorMessage(err, "Failed to load answers"));
     }
-    setDetail(json.data);
   }
 
   async function exportCSV() {

@@ -198,8 +198,23 @@ WHERE item_id = $1 AND deleted_at IS NULL
 RETURNING *;
 
 -- name: SoftDeleteWorksheetItem :execrows
+-- Scoped to the worksheet the caller authorized, so an item id from another
+-- worksheet matches nothing.
 UPDATE worksheet_items SET deleted_at = now()
-WHERE (item_id = $1 OR parent_id = $1) AND deleted_at IS NULL;
+WHERE (item_id = @item_id OR parent_id = @item_id)
+  AND worksheet_id = @worksheet_id
+  AND deleted_at IS NULL;
+
+-- name: SoftDeleteWorksheetItemsByID :exec
+-- Hides exactly these rows, not their children (restore decides each row).
+UPDATE worksheet_items SET deleted_at = now()
+WHERE worksheet_id = @worksheet_id
+  AND item_id = ANY(@item_ids::int[])
+  AND deleted_at IS NULL;
+
+-- name: ListItemsWithResponses :many
+SELECT DISTINCT item_id FROM worksheet_responses
+WHERE item_id = ANY(@item_ids::int[]);
 
 -- name: CreateWorksheetTemplate :one
 INSERT INTO worksheet_templates (course_id, kind, name, body)
@@ -384,11 +399,15 @@ ORDER BY item_id, updated_at, user_id;
 -- name: ListPendingTeacherQueue :many
 -- One read of the class queue: pending answers grouped later by item, with
 -- the question and key the teacher needs in order to grade them.
-SELECT r.user_id, r.item_id, r.part_key, r.value, r.feedback, r.ai_confidence, r.updated_at,
+-- An answer still pending_ai after ten minutes is shown too: its job was
+-- lost (redeploy, store failure) or no AI service is installed.
+SELECT r.user_id, r.item_id, r.part_key, r.value, r.state, r.feedback, r.ai_confidence, r.updated_at,
        i.position, i.type, i.points, i.grading, i.config, i.answer_key
 FROM worksheet_responses r
 JOIN worksheet_items i ON i.item_id = r.item_id AND i.deleted_at IS NULL
-WHERE r.worksheet_id = $1 AND r.state = 'pending_teacher'
+WHERE r.worksheet_id = $1
+  AND (r.state = 'pending_teacher'
+       OR (r.state = 'pending_ai' AND r.updated_at < now() - interval '10 minutes'))
 ORDER BY i.position, i.item_id, r.updated_at, r.user_id, r.part_key;
 
 -- name: ListWorksheetResponsesByItem :many
@@ -608,9 +627,13 @@ RETURNING *;
 -- name: DeleteWorksheetAIVerdictsByItem :exec
 DELETE FROM worksheet_ai_verdicts WHERE item_id = $1;
 
+-- name: DeleteWorksheetAIVerdictsByItems :exec
+DELETE FROM worksheet_ai_verdicts WHERE item_id = ANY(@item_ids::int[]);
+
 -- name: SettleWorksheetAIResponse :execrows
 -- Applies an AI outcome only while the answer is still waiting on the AI
--- tier. Zero rows means the student reopened the item; the caller leaves it.
+-- tier on the same answer the job graded. Zero rows means the student
+-- reopened the item or a teacher settled it; the caller leaves it.
 UPDATE worksheet_responses SET
     state = sqlc.arg(state),
     verdict_source = NULLIF(sqlc.arg(verdict_source)::text, ''),
@@ -622,6 +645,7 @@ UPDATE worksheet_responses SET
 WHERE user_id = sqlc.arg(user_id)
   AND item_id = sqlc.arg(item_id)
   AND part_key = sqlc.arg(part_key)
+  AND value = CAST(sqlc.arg(value)::text AS jsonb)
   AND state = 'pending_ai';
 
 -- name: GetActiveWorksheetGradingPrompt :one
@@ -883,11 +907,16 @@ FROM (
 ON CONFLICT (course_id, chart_key) DO UPDATE
 SET definition = EXCLUDED.definition,
     answer_key = EXCLUDED.answer_key
+-- Never overwrite a chart students have already filled in.
+WHERE NOT EXISTS (
+    SELECT 1 FROM worksheet_chart_cells AS c WHERE c.chart_id = worksheet_charts.chart_id
+)
 RETURNING chart_id, chart_key;
 
 -- name: CreateImportedWorksheetItems :many
 -- Parents and their one level of children in one round trip. parent_client_id
 -- is empty for a top-level item. Positions are unique among siblings.
+-- graded_marks '-' means no per-item override (NULL).
 WITH input AS (
     SELECT
         unnest(@client_ids::text[]) AS client_id,
@@ -900,12 +929,13 @@ WITH input AS (
         unnest(@points::text[]) AS points,
         unnest(@gradings::text[]) AS grading,
         unnest(@review_flags::text[]) AS review_flags,
-        unnest(@passage_ids::int[]) AS passage_id
+        unnest(@passage_ids::int[]) AS passage_id,
+        unnest(@graded_marks::text[]) AS graded_marks
 ),
 parents AS (
     INSERT INTO worksheet_items (
         worksheet_id, parent_id, position, type, schema_version, config, answer_key,
-        points, grading, review_flags, passage_id
+        points, grading, review_flags, passage_id, graded_marks
     )
     SELECT
         @worksheet_id,
@@ -918,7 +948,10 @@ parents AS (
         CAST(u.points AS numeric),
         u.grading,
         CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
-        NULLIF(u.passage_id, 0)
+        NULLIF(u.passage_id, 0),
+        CASE WHEN u.graded_marks = '-' THEN NULL
+             WHEN u.graded_marks = '' THEN '{}'::text[]
+             ELSE string_to_array(u.graded_marks, ',') END
     FROM input AS u
     WHERE u.parent_client_id = ''
     RETURNING item_id, position
@@ -931,7 +964,7 @@ parent_map AS (
 children AS (
     INSERT INTO worksheet_items (
         worksheet_id, parent_id, position, type, schema_version, config, answer_key,
-        points, grading, review_flags, passage_id
+        points, grading, review_flags, passage_id, graded_marks
     )
     SELECT
         @worksheet_id,
@@ -944,7 +977,10 @@ children AS (
         CAST(u.points AS numeric),
         u.grading,
         CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
-        NULLIF(u.passage_id, 0)
+        NULLIF(u.passage_id, 0),
+        CASE WHEN u.graded_marks = '-' THEN NULL
+             WHEN u.graded_marks = '' THEN '{}'::text[]
+             ELSE string_to_array(u.graded_marks, ',') END
     FROM input AS u
     JOIN parent_map AS pm ON pm.client_id = u.parent_client_id
     WHERE u.parent_client_id <> ''
@@ -959,6 +995,26 @@ JOIN input AS u ON u.position = c.position AND u.parent_client_id <> ''
 JOIN parent_map AS pm ON pm.item_id = c.parent_id AND pm.client_id = u.parent_client_id;
 
 -- Gradebook (W8) -----------------------------------------------------------
+
+-- name: GetGradebookCellStudent :one
+-- A user's name and email, only when they belong to the course (enrolled in
+-- it or one of its sections, at any status) or have work on the worksheet.
+SELECT u.user_id, u.email, u.name
+FROM users u
+WHERE u.user_id = @user_id
+  AND (
+    EXISTS (
+        SELECT 1 FROM course_users cu
+        WHERE cu.user_id = u.user_id
+          AND (cu.course_id = @course_id
+               OR cu.course_id IN (SELECT cs.section_course_id FROM course_sections cs
+                                   WHERE cs.parent_course_id = @course_id))
+    )
+    OR EXISTS (SELECT 1 FROM worksheet_scores s
+               WHERE s.user_id = u.user_id AND s.worksheet_id = @worksheet_id)
+    OR EXISTS (SELECT 1 FROM worksheet_responses r
+               WHERE r.user_id = u.user_id AND r.worksheet_id = @worksheet_id)
+  );
 
 -- name: ListGradebookStudents :many
 -- Active students for the gradebook roster. course_ids is the parent course,
@@ -1039,10 +1095,67 @@ WHERE i.worksheet_id = @worksheet_id
   AND i.item_id = p.item_id
   AND i.deleted_at IS NULL;
 
--- name: UndeleteWorksheetItem :exec
-UPDATE worksheet_items
-SET deleted_at = NULL
-WHERE item_id = $1 AND worksheet_id = $2;
+-- name: RestoreWorksheetItems :execrows
+-- Writes a revision's items back in one statement, undeleting any that were
+-- deleted. Callers move the live rows out of the way first so the final
+-- positions cannot collide. 0 means no parent/passage; '' means no key and
+-- '-' means no graded-marks override.
+UPDATE worksheet_items AS i SET
+    parent_id = NULLIF(u.parent_id, 0),
+    position = u.position,
+    type = u.type,
+    schema_version = u.schema_version,
+    config = CAST(u.config AS jsonb),
+    answer_key = CAST(NULLIF(u.answer_key, '') AS jsonb),
+    points = CAST(u.points AS numeric),
+    grading = u.grading,
+    graded_marks = CASE WHEN u.graded_marks = '-' THEN NULL
+                        WHEN u.graded_marks = '' THEN '{}'::text[]
+                        ELSE string_to_array(u.graded_marks, ',') END,
+    passage_id = NULLIF(u.passage_id, 0),
+    review_flags = CASE WHEN u.review_flags = '' THEN '{}'::text[] ELSE string_to_array(u.review_flags, ',') END,
+    deleted_at = NULL
+FROM (
+    SELECT unnest(@item_ids::int[]) AS item_id,
+           unnest(@parent_ids::int[]) AS parent_id,
+           unnest(@positions::int[]) AS position,
+           unnest(@types::text[]) AS type,
+           unnest(@schema_versions::int[]) AS schema_version,
+           unnest(@configs::text[]) AS config,
+           unnest(@answer_keys::text[]) AS answer_key,
+           unnest(@points::text[]) AS points,
+           unnest(@gradings::text[]) AS grading,
+           unnest(@graded_marks::text[]) AS graded_marks,
+           unnest(@passage_ids::int[]) AS passage_id,
+           unnest(@review_flags::text[]) AS review_flags
+) AS u
+WHERE i.worksheet_id = @worksheet_id
+  AND i.item_id = u.item_id;
+
+-- name: ListWorksheetChartRefs :many
+-- Ids and keys only, for checking that items' chart_refs resolve.
+SELECT chart_id, chart_key FROM worksheet_charts WHERE course_id = $1 ORDER BY chart_key;
+
+-- name: ListLiveItemsByChart :many
+-- Live items in the course whose config points at this chart by key or id.
+SELECT i.* FROM worksheet_items AS i
+JOIN worksheets AS w ON w.worksheet_id = i.worksheet_id
+WHERE w.course_id = @course_id
+  AND i.deleted_at IS NULL
+  AND (i.config -> 'chart_ref' ->> 'chart_key' = @chart_key::text
+       OR i.config -> 'chart_ref' ->> 'chart_id' = @chart_id::text)
+ORDER BY i.worksheet_id, i.item_id;
+
+-- name: ListWorksheetScoreUsers :many
+SELECT user_id FROM worksheet_scores WHERE worksheet_id = $1 ORDER BY user_id;
+
+-- name: WorksheetMediaObjectShared :one
+-- Whether another library row (any course) still points at this storage
+-- object; a course copy shares objects with its source.
+SELECT EXISTS (
+    SELECT 1 FROM worksheet_media
+    WHERE bucket = @bucket AND file_path = @file_path AND media_id <> @media_id
+) AS shared;
 
 -- name: CopyCourseMedia :many
 INSERT INTO worksheet_media (course_id, name, kind, url, bucket, file_path, story_id)
@@ -1054,13 +1167,18 @@ SET name = worksheet_media.name
 RETURNING media_id, name;
 
 -- name: CopyCoursePassages :many
-INSERT INTO worksheet_passages (course_id, name, story_id, lines, language_code)
-SELECT @dest_course_id, src.name, src.story_id, src.lines, src.language_code
+INSERT INTO worksheet_passages (course_id, name, story_id, lines, language_code,
+                                numbering, show_vowels, show_cantillation)
+SELECT @dest_course_id, src.name, src.story_id, src.lines, src.language_code,
+       src.numbering, src.show_vowels, src.show_cantillation
 FROM worksheet_passages AS src
 WHERE src.course_id = @source_course_id
 ON CONFLICT (course_id, name) DO UPDATE
 SET lines = EXCLUDED.lines,
-    language_code = EXCLUDED.language_code
+    language_code = EXCLUDED.language_code,
+    numbering = EXCLUDED.numbering,
+    show_vowels = EXCLUDED.show_vowels,
+    show_cantillation = EXCLUDED.show_cantillation
 RETURNING passage_id, name;
 
 -- name: CopyCourseCharts :many

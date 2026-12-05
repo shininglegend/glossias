@@ -143,7 +143,9 @@ func splitSections(lines []line, fallback string) ([]section, []worksheets.Impor
 		if chart == nil {
 			return
 		}
-		charts = append(charts, chart.chart())
+		if built, ok := chart.chart(); ok {
+			charts = append(charts, built)
+		}
 		chart = nil
 	}
 	for _, ln := range lines {
@@ -347,7 +349,12 @@ func (c *chartAcc) add(ln line) {
 	}
 }
 
-func (c *chartAcc) chart() worksheets.ImportChart {
+// chart turns the verb table into a schema-valid chart through the same
+// table reader the chart builder uses (ASCII row and column ids, cells keyed
+// rowId/colId). A table that matches no preset is tried as custom columns.
+// ok is false when there is no usable table; the chart is then left for the
+// professor to build.
+func (c *chartAcc) chart() (worksheets.ImportChart, bool) {
 	shape, binyan := c.shape, c.binyan
 	if shape == "" {
 		shape = "qatal"
@@ -355,50 +362,35 @@ func (c *chartAcc) chart() worksheets.ImportChart {
 	if binyan == "" {
 		binyan = "paal"
 	}
-	def := map[string]any{
-		"shape":  shape,
-		"binyan": binyan,
-		"source": c.title,
+	if c.table == nil || len(c.table.rows) < 2 {
+		return worksheets.ImportChart{}, false
 	}
-	key := map[string]any{"cells": map[string]any{}}
-	if c.table != nil && len(c.table.rows) > 0 {
-		var cols, rows []string
-		header := c.table.rows[0]
-		for _, cell := range header[1:] {
-			label := firstNonEmpty(cell.text, cell.red)
-			if label != "" {
-				cols = append(cols, label)
+	var lines []string
+	for i, row := range c.table.rows {
+		cells := make([]string, len(row))
+		for j, cell := range row {
+			text := firstNonEmpty(cell.text, cell.red)
+			if i > 0 && j > 0 {
+				// Red is the answer; black text in a form cell is a given.
+				text = firstNonEmpty(cell.red, cell.text)
 			}
+			cells[j] = strings.ReplaceAll(text, "\t", " ")
 		}
-		cells := map[string]any{}
-		for _, row := range c.table.rows[1:] {
-			if len(row) == 0 {
-				continue
-			}
-			rowLabel := firstNonEmpty(row[0].text, row[0].red)
-			if rowLabel == "" {
-				continue
-			}
-			rows = append(rows, rowLabel)
-			for i, cell := range row[1:] {
-				if cell.red == "" || i >= len(cols) {
-					continue
-				}
-				cells[rowLabel+"/"+cols[i]] = map[string]any{"accepted": []string{cell.red}}
-			}
-		}
-		def["columns"] = cols
-		def["rows"] = rows
-		if len(c.hints) > 0 {
-			def["hints"] = c.hints
-		}
-		key["cells"] = cells
+		lines = append(lines, strings.Join(cells, "\t"))
+	}
+	table := strings.Join(lines, "\n")
+	def, key, err := worksheets.BuildChartFromTable(shape, table)
+	if err != nil {
+		def, key, err = worksheets.BuildChartFromTable(worksheets.ShapeCustom, table)
+	}
+	if err != nil {
+		return worksheets.ImportChart{}, false
 	}
 	return worksheets.ImportChart{
 		Key:        fmt.Sprintf("%02d-%s-%s", c.number, binyan, shape),
-		Definition: mustRaw(def),
-		AnswerKey:  mustRaw(key),
-	}
+		Definition: def,
+		AnswerKey:  key,
+	}, true
 }
 
 func buildSheet(s section, source string, pages map[string][]byte) (worksheets.ImportRequest, map[string][]byte) {
@@ -459,6 +451,7 @@ type sheetBuilder struct {
 	inPassage     bool
 	passageStored bool
 	passageName   string
+	passageCount  int
 	passageLines  []string
 	matchText     string
 	matchFlags    []string
@@ -492,7 +485,11 @@ func (b *sheetBuilder) consume(lines []line) {
 			b.passageStored = false
 			b.passageLines = nil
 			b.inPassage = true
+			b.passageCount++
 			b.passageName = "Passage " + b.code
+			if b.passageCount > 1 {
+				b.passageName = fmt.Sprintf("Passage %s.%d", b.code, b.passageCount)
+			}
 			if strings.TrimSpace(m[1]) != "" {
 				b.passageLines = append(b.passageLines, strings.TrimSpace(m[1]))
 			}
@@ -842,14 +839,23 @@ func findItem(b *sheetBuilder, text string, points float64, flags []string, reds
 			"labels": []any{map[string]any{"id": "form", "name": "form"}},
 		}),
 	}
+	unitIndex := -1
 	if len(reds) > 0 {
+		unitIndex = tokenIndex(b.passageLines, reds[0])
+	}
+	switch {
+	case unitIndex >= 0:
 		it.AnswerKey = mustRaw(map[string]any{
 			"credit": "all_or_nothing",
 			"targets": []any{map[string]any{
-				"label": "form", "units": []int{tokenIndex(b.passageLines, reds[0])}, "text": reds[0],
+				"label": "form", "units": []int{unitIndex}, "text": reds[0],
 			}},
 		})
-	} else {
+	case len(reds) > 0:
+		// The red answer is not a passage token: leave the key for the
+		// professor to anchor rather than pointing at the first word.
+		it.ReviewFlags = addFlag(addFlag(it.ReviewFlags, "needs_key"), "low_confidence")
+	default:
 		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
 	}
 	return it
@@ -921,23 +927,26 @@ func (b *sheetBuilder) openGroup(ln line) {
 		img.descr = "Rendered page"
 	}
 	n := b.seq + 1
-	file := b.storeImage(img, fmt.Sprintf("picture-%d", n))
+	// The crop is written to -out for the professor to upload; the library
+	// row has no file until then, so the editor and the publish checklist
+	// show it as missing instead of pointing at an object never uploaded.
+	b.storeImage(img, fmt.Sprintf("picture-%d", n))
 	facts := pictureFacts(img, ln.black())
 	name := fmt.Sprintf("%s picture %d", b.code, n)
-	b.addMedia(name, "image", file)
+	b.addMedia(name, "image", "")
 	id := b.nextID()
 	b.groupID = id
 	b.groupOpen = true
 	b.items = append(b.items, worksheets.ImportItem{
 		ClientID: id, Type: worksheets.TypeGroup, Grading: worksheets.GradingNone,
 		ImageMediaName: name,
-		ReviewFlags:    []string{"crop_check"},
+		ReviewFlags:    []string{"crop_check", "media_missing"},
 		Config: mustRaw(map[string]any{
 			"scoring": "sum", "layout": "sticky", "picture_facts": facts,
 			"stimulus": map[string]any{"type": "doc", "content": []any{map[string]any{
 				"type": "paragraph",
 				"content": []any{map[string]any{
-					"type": "media", "kind": "image", "url": file, "alt": facts,
+					"type": "media", "kind": "image", "alt": facts,
 				}},
 			}}},
 		}),
@@ -1470,18 +1479,35 @@ func hebrewTokens(text string) []string {
 	return out
 }
 
+// tokenIndex is the passage unit (whitespace token, counted across lines)
+// holding word, or -1 when no token matches. Punctuation around a token is
+// ignored, and a maqaf-joined token matches any of its parts.
 func tokenIndex(lines []string, word string) int {
-	want := stripMarks(word)
+	want := bareToken(word)
+	if want == "" {
+		return -1
+	}
 	n := 0
 	for _, line := range lines {
 		for _, tok := range strings.Fields(line) {
-			if stripMarks(tok) == want {
+			if bareToken(tok) == want {
 				return n
+			}
+			for part := range strings.SplitSeq(tok, "\u05BE") {
+				if bareToken(part) == want {
+					return n
+				}
 			}
 			n++
 		}
 	}
-	return 0
+	return -1
+}
+
+func bareToken(s string) string {
+	return stripMarks(strings.TrimFunc(s, func(r rune) bool {
+		return unicode.IsPunct(r) || unicode.IsSymbol(r)
+	}))
 }
 
 func tableText(t *docTable) string {

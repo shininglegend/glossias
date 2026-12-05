@@ -4,28 +4,17 @@ import { gridFromCharts, savedChartCells } from "./config";
 import { fieldDirection } from "./direction";
 import { feedbackLines, keyLines, verdictLabel } from "./feedback";
 import { hideVowels, passageLines, unitsFor } from "./passage";
-import type { StudentItem, StudentSheet } from "~/types/worksheetStudent";
+import {
+  openWindow as open,
+  perItemSettings as settings,
+  storedResponse,
+  studentItem as item,
+  studentSheet as baseSheet,
+  worksheetScore as score,
+} from "./testFixtures";
 
-const settings = {
-  feedback: "per_item" as const,
-  checksPerItem: 1,
-  gradedMarks: [] as string[],
-};
-const open = { open: true, late: false, closed: false };
-
-function item(partial: Partial<StudentItem> = {}): StudentItem {
-  return {
-    id: 1,
-    worksheetId: 1,
-    position: 0,
-    type: "response",
-    schemaVersion: 1,
-    config: {},
-    points: 1,
-    grading: "auto",
-    gradedMarks: null,
-    ...partial,
-  };
+function response(state: string, checksUsed: number) {
+  return storedResponse({ state, checksUsed });
 }
 
 describe("field direction", () => {
@@ -199,52 +188,6 @@ describe("hasAnswer", () => {
     );
   });
 });
-
-function response(state: string, checksUsed: number) {
-  return {
-    userId: "u",
-    itemId: 1,
-    partKey: "",
-    worksheetId: 1,
-    value: { text: "x" },
-    state,
-    checksUsed,
-    updatedAt: "2026-01-01T00:00:00Z",
-  };
-}
-
-function score() {
-  return {
-    userId: "u",
-    worksheetId: 1,
-    status: "graded",
-    points: 0,
-    maxPoints: 1,
-    pendingCount: 0,
-    updatedAt: "2026-01-01T00:00:00Z",
-  };
-}
-
-function baseSheet(): StudentSheet {
-  return {
-    worksheet: {
-      id: 1,
-      courseId: 1,
-      code: "7.1",
-      week: 7,
-      part: 1,
-      languageCode: "he",
-      status: "published",
-      settings: {},
-      version: 1,
-    },
-    items: [item({ id: 7 })],
-    passages: [],
-    responses: [{ ...response("saved", 0), itemId: 7 }],
-    settings,
-    window: open,
-  };
-}
 
 const ani = {
   type: "doc",

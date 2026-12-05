@@ -166,9 +166,13 @@ func OpenGradebookCell(ctx context.Context, courseID, worksheetID int, userID st
 	if sheet.CourseID != courseID || sheet.Status != StatusPublished {
 		return GradebookDetail{}, ErrNotFound
 	}
-	user, err := models.GetUser(ctx, userID)
+	// Only someone in the course (or with work on this worksheet): a course
+	// admin must not be able to read any user's name and email.
+	user, err := queries.GetGradebookCellStudent(ctx, db.GetGradebookCellStudentParams{
+		UserID: userID, CourseID: int32(courseID), WorksheetID: int32(worksheetID),
+	})
 	if err != nil {
-		return GradebookDetail{}, err
+		return GradebookDetail{}, dbErr(err)
 	}
 	items, err := queries.ListGradebookItems(ctx, int32(worksheetID))
 	if err != nil {

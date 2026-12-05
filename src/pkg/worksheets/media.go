@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"glossias/src/pkg/generated/db"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // CreateMedia inserts a course media library entry.
@@ -85,6 +87,19 @@ func UpdateMedia(ctx context.Context, in Media) (Media, error) {
 		return Media{}, writeErr(dbErr(err))
 	}
 	return toMedia(row), nil
+}
+
+// MediaObjectShared reports whether a library row other than mediaID, in any
+// course, points at this storage object.
+func MediaObjectShared(ctx context.Context, mediaID int, bucket, filePath string) (bool, error) {
+	if err := ready(); err != nil {
+		return false, err
+	}
+	return queries.WorksheetMediaObjectShared(ctx, db.WorksheetMediaObjectSharedParams{
+		Bucket:   pgtype.Text{String: bucket, Valid: true},
+		FilePath: pgtype.Text{String: filePath, Valid: true},
+		MediaID:  int32(mediaID),
+	})
 }
 
 // DeleteMedia removes a media entry.

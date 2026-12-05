@@ -381,3 +381,34 @@ func (a *recordingAlerter) resolvedFor(key string) int {
 	}
 	return n
 }
+
+// Regression: the settle matched only user, item, and state, so a verdict for
+// an older answer could land on a newer one, and it was cached even when it
+// matched no row.
+func TestAIGrading_StaleVerdictIsNotAppliedOrCached(t *testing.T) {
+	grader := &fakeWorksheetGrader{grade: models.WorksheetGrade{Verdict: models.WorksheetVerdictCorrect, Confidence: 0.95}}
+	svc, mock := newTestAIService(t, grader)
+	mock.StubExecRows("state = 'pending_ai'", 0) // the answer changed meanwhile
+	job := responseJob("האיש")
+	svc.Enqueue([]aiJob{job})
+	svc.Close()
+	calls := settleCalls(mock)
+	if len(calls) != 1 {
+		t.Fatalf("settles = %d", len(calls))
+	}
+	if !strings.Contains(calls[0].SQL, "AND value = ") || !slicesContainsArg(calls[0].Args, string(job.Answer)) {
+		t.Fatalf("settle is not tied to the graded answer: %s %#v", calls[0].SQL, calls[0].Args)
+	}
+	if n := len(mock.Calls("INSERT INTO worksheet_ai_verdicts")); n != 0 {
+		t.Fatalf("stale verdict cached %d times", n)
+	}
+}
+
+func slicesContainsArg(args []any, want string) bool {
+	for _, arg := range args {
+		if fmt.Sprint(arg) == want {
+			return true
+		}
+	}
+	return false
+}

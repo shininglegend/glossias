@@ -19,7 +19,7 @@ func encodeDraft(draft worksheets.ImportRequest) ([]byte, error) {
 	return append(raw, '\n'), nil
 }
 
-func postDraft(endpoint string, course int, devAuth string, draft worksheets.ImportRequest) error {
+func postDraft(endpoint string, course int, devAuth string, replace bool, draft worksheets.ImportRequest) error {
 	draft.CourseID = course
 	body, err := json.Marshal(draft)
 	if err != nil {
@@ -30,6 +30,9 @@ func postDraft(endpoint string, course int, devAuth string, draft worksheets.Imp
 		url += "/api/admin/worksheets/import"
 	}
 	url += fmt.Sprintf("?course_id=%d", course)
+	if replace {
+		url += "&replace=1"
+	}
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return err

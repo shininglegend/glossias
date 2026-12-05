@@ -143,13 +143,7 @@ export function MatchItem({
       })),
     [config.columns, config.shuffle, item.id],
   );
-  const marks = new Map<string, number>();
-  let mark = 1;
-  for (const [from, to] of Object.entries(pairs)) {
-    if (!marks.has(from)) marks.set(from, mark);
-    if (!marks.has(to)) marks.set(to, mark);
-    mark += 1;
-  }
+  const marks = chainMarks(pairs);
 
   const click = (columnIndex: number, entryId: string) => {
     if (locked) return;
@@ -167,6 +161,18 @@ export function MatchItem({
       const next = { ...pairs };
       delete next[entryId];
       onChange({ pairs: next });
+      setPending(null);
+      return;
+    }
+    if (columnIndex === columns.length - 1) {
+      // The last column cannot start a pair; clicking a matched entry there
+      // removes its pair.
+      const next = Object.fromEntries(
+        Object.entries(pairs).filter(([, to]) => to !== entryId),
+      );
+      if (Object.keys(next).length !== Object.keys(pairs).length) {
+        onChange({ pairs: next });
+      }
       setPending(null);
       return;
     }
@@ -201,7 +207,7 @@ export function MatchItem({
                   key={entry.id}
                   type="button"
                   disabled={locked}
-                  aria-pressed={active || marks.has(entry.id)}
+                  aria-pressed={active}
                   onClick={() => click(columnIndex, entry.id)}
                   className={cn(
                     "flex w-full items-center gap-2 rounded-md border px-2 py-1 text-start",
@@ -211,11 +217,19 @@ export function MatchItem({
                   )}
                 >
                   {marks.has(entry.id) && (
-                    <span className="w-5 shrink-0 text-xs text-slate-500">
+                    <span
+                      aria-hidden="true"
+                      className="w-5 shrink-0 text-xs text-slate-500"
+                    >
                       {marks.get(entry.id)}
                     </span>
                   )}
                   <RichText value={entry.content} languageCode={languageCode} />
+                  {marks.has(entry.id) && (
+                    <span className="sr-only">
+                      , matched, pair {marks.get(entry.id)}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -224,6 +238,33 @@ export function MatchItem({
       </div>
     </div>
   );
+}
+
+/**
+ * One number per chain of pairs, counted from the chain's first entry, so a
+ * three-column chain (a→x, x→p) shows the same number on all three.
+ */
+export function chainMarks(pairs: Record<string, string>): Map<string, number> {
+  const parent = new Map<string, string>();
+  for (const [from, to] of Object.entries(pairs)) parent.set(to, from);
+  const rootOf = (id: string) => {
+    const seen = new Set<string>();
+    let current = id;
+    while (parent.has(current) && !seen.has(current)) {
+      seen.add(current);
+      current = parent.get(current)!;
+    }
+    return current;
+  };
+  const numbers = new Map<string, number>();
+  const marks = new Map<string, number>();
+  for (const [from, to] of Object.entries(pairs)) {
+    const root = rootOf(from);
+    if (!numbers.has(root)) numbers.set(root, numbers.size + 1);
+    marks.set(from, numbers.get(root)!);
+    marks.set(to, numbers.get(root)!);
+  }
+  return marks;
 }
 
 function cellMap(value: AnswerValue): Record<string, string> {
@@ -295,6 +336,7 @@ export function GridItem({
                   {config.columns.map((column) => (
                     <th
                       key={column.id}
+                      id={`grid-${item.id}-col-${column.id}`}
                       className="border border-slate-200 bg-slate-50 p-2 font-medium"
                     >
                       <RichText
@@ -308,7 +350,10 @@ export function GridItem({
               <tbody>
                 {config.rows.map((row) => (
                   <tr key={row.id}>
-                    <th className="border border-slate-200 bg-slate-50 p-2 text-start font-medium">
+                    <th
+                      id={`grid-${item.id}-row-${row.id}`}
+                      className="border border-slate-200 bg-slate-50 p-2 text-start font-medium"
+                    >
                       <RichText value={row.label} languageCode={languageCode} />
                     </th>
                     {config.columns.map((column) => {
@@ -320,6 +365,7 @@ export function GridItem({
                         >
                           <GridInput
                             id={id}
+                            labelledBy={`grid-${item.id}-row-${row.id} grid-${item.id}-col-${column.id}`}
                             cell={config.cells[id]}
                             value={cells[id] ?? ""}
                             languageCode={languageCode}
@@ -410,6 +456,7 @@ function CellList({
 
 function GridInput({
   id,
+  labelledBy,
   cell,
   value,
   languageCode,
@@ -418,6 +465,7 @@ function GridInput({
   onChange,
 }: {
   id: string;
+  labelledBy?: string;
   cell: GridCell | undefined;
   value: string;
   languageCode: string;
@@ -435,6 +483,7 @@ function GridInput({
     return (
       <select
         className="w-full min-w-24 rounded-md border border-slate-300 bg-white px-2 py-1"
+        aria-labelledby={labelledBy}
         value={value}
         disabled={locked}
         onChange={(event) => onChange(id, event.target.value)}
@@ -453,6 +502,7 @@ function GridInput({
       languageCode={languageCode}
       answerLanguage={cell.language || fallbackLanguage}
       value={value}
+      labelledBy={labelledBy}
       locked={locked}
       onChange={(text) => onChange(id, text)}
     />
@@ -533,8 +583,10 @@ export function SelectItem({
           passage={passage}
           unit={config.unit}
           selections={selections}
-          activeLabel={label}
           labelColors={colors}
+          labelNames={Object.fromEntries(
+            config.labels.map((itemLabel) => [itemLabel.id, itemLabel.name]),
+          )}
           maxSelections={config.maxSelections}
           locked={locked}
           onToggle={(unit) =>

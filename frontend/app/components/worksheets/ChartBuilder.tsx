@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader } from "~/components/ui/Card";
 import Input from "~/components/ui/Input";
 import Label from "~/components/ui/Label";
 import Textarea from "~/components/ui/Textarea";
-import { useAuthenticatedFetch } from "~/lib/authFetch";
+import { useWorksheetRequest } from "~/services/worksheetRequest";
 import {
   cellID,
   cellState,
@@ -42,7 +42,7 @@ const panels: { kind: ChartPanel["kind"]; label: string }[] = [
 ];
 
 export default function ChartBuilder({ courseId }: Props) {
-  const authenticatedFetch = useAuthenticatedFetch();
+  const request = useWorksheetRequest();
   const [charts, setCharts] = React.useState<ApiChart[]>([]);
   const [chartId, setChartId] = React.useState<number | null>(null);
   const [chartKey, setChartKey] = React.useState("");
@@ -62,19 +62,11 @@ export default function ChartBuilder({ courseId }: Props) {
   const [busy, setBusy] = React.useState(false);
 
   const load = React.useCallback(async () => {
-    const res = await authenticatedFetch(
+    const data = await request<{ charts?: ApiChart[] }>(
       `/api/admin/courses/${courseId}/charts`,
     );
-    const body = (await res.json()) as {
-      success?: boolean;
-      error?: string;
-      data?: { charts?: ApiChart[] };
-    };
-    if (!res.ok || !body.success) {
-      throw new Error(body.error || res.statusText);
-    }
-    setCharts(body.data?.charts ?? []);
-  }, [authenticatedFetch, courseId]);
+    setCharts(data?.charts ?? []);
+  }, [request, courseId]);
 
   React.useEffect(() => {
     load().catch((err: unknown) =>
@@ -175,24 +167,15 @@ export default function ChartBuilder({ courseId }: Props) {
       const path = chartId
         ? `/api/admin/courses/${courseId}/charts/${chartId}`
         : `/api/admin/courses/${courseId}/charts`;
-      const res = await authenticatedFetch(path, {
+      const saved = await request<ApiChart>(path, {
         method: chartId ? "PUT" : "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           key: chartKey.trim(),
           definition,
           answerKey,
         }),
       });
-      const body = (await res.json()) as {
-        success?: boolean;
-        error?: string;
-        data?: ApiChart;
-      };
-      if (!res.ok || !body.success || !body.data) {
-        throw new Error(body.error || res.statusText);
-      }
-      setChartId(body.data.id);
+      setChartId(saved.id);
       setMessage("Saved");
       await load();
     } catch (err) {

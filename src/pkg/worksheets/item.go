@@ -209,10 +209,19 @@ func UpdateItem(ctx context.Context, in Item) (Item, error) {
 		if err != nil {
 			return err
 		}
-		if !sameJSON(existing.AnswerKey, in.AnswerKey) {
-			// The new key is already stored in this transaction. A refusal
-			// rolls the save back, so points and the key stay in step.
-			_, jobs, err = regradeItem(txCtx, saved, sheet, in.ConfirmPointLoss, nil, "")
+		if gradingChanged(existing, saved) {
+			// The new key and settings are already stored in this
+			// transaction. A refusal rolls the save back, so points and the
+			// item stay in step.
+			_, jobs, err = regradeItem(txCtx, saved, sheet, in.ConfirmPointLoss, nil, "", true)
+			if err != nil {
+				return err
+			}
+		}
+		if roundCents(existing.Points) != roundCents(saved.Points) {
+			// The worksheet total moved for everyone, not only for the
+			// students whose answer was re-graded.
+			return refreshWorksheetScores(txCtx, saved.WorksheetID)
 		}
 		return err
 	})
@@ -225,9 +234,11 @@ func UpdateItem(ctx context.Context, in Item) (Item, error) {
 	return saved, nil
 }
 
-// SoftDeleteItem hides an item and, when it is a group, its children, without
-// detaching the answers students already wrote.
-func SoftDeleteItem(ctx context.Context, id, version int) error {
+// SoftDeleteItem hides an item on worksheetID and, when it is a group, its
+// children, without detaching the answers students already wrote. An item on
+// another worksheet is ErrNotFound. Every gradebook row on the worksheet is
+// recomputed, since the item no longer counts toward the total.
+func SoftDeleteItem(ctx context.Context, worksheetID, id, version int) error {
 	if err := ready(); err != nil {
 		return err
 	}
@@ -236,21 +247,43 @@ func SoftDeleteItem(ctx context.Context, id, version int) error {
 		if err != nil {
 			return err
 		}
-		if item.DeletedAt != nil {
+		if item.DeletedAt != nil || item.WorksheetID != worksheetID {
 			return ErrNotFound
 		}
-		if err := bumpVersion(txCtx, item.WorksheetID, version); err != nil {
+		if err := bumpVersion(txCtx, worksheetID, version); err != nil {
 			return err
 		}
-		n, err := queries.SoftDeleteWorksheetItem(txCtx, int32(id))
+		n, err := queries.SoftDeleteWorksheetItem(txCtx, db.SoftDeleteWorksheetItemParams{
+			ItemID: int32(id), WorksheetID: int32(worksheetID),
+		})
 		if err != nil {
 			return err
 		}
 		if n == 0 {
 			return ErrNotFound
 		}
-		return nil
+		return refreshWorksheetScores(txCtx, worksheetID)
 	})
+}
+
+// refreshWorksheetScores recomputes every gradebook row on a worksheet.
+func refreshWorksheetScores(ctx context.Context, worksheetID int) error {
+	users, err := queries.ListWorksheetScoreUsers(ctx, int32(worksheetID))
+	if err != nil || len(users) == 0 {
+		return err
+	}
+	return refreshScores(ctx, worksheetID, users)
+}
+
+// gradingChanged reports whether a saved item grades differently: anything
+// grading.Grade reads, or the points it awards.
+func gradingChanged(before, after Item) bool {
+	return before.Type != after.Type ||
+		before.Grading != after.Grading ||
+		roundCents(before.Points) != roundCents(after.Points) ||
+		!slices.Equal(before.GradedMarks, after.GradedMarks) ||
+		!sameJSON(before.AnswerKey, after.AnswerKey) ||
+		!sameJSON(before.Config, after.Config)
 }
 
 func bumpVersion(ctx context.Context, worksheetID, version int) error {

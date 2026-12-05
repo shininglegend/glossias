@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,7 @@ func TestGradebookDetail(t *testing.T) {
 		"student-1", "ada@school.edu", "Ada", pgtype.Bool{}, pgtype.Timestamp{}, pgtype.Timestamp{},
 	}}, nil)
 	mockDB.StubQuery("name: GetWorksheet :one", worksheetRow(t, 4, 7, "published"), nil)
+	mockDB.StubQuery("name: GetGradebookCellStudent :one", [][]any{{"student-1", "ada@school.edu", "Ada"}}, nil)
 	mockDB.StubQuery("name: ListGradebookItems :many", [][]any{
 		{int32(9), pgtype.Int4{}, int32(3), "duration", mustNum(t, "1"), "completion",
 			[]byte(`{"prompt":{"type":"text","text":"Speed-read"},"pair_key":"01a"}`),
@@ -137,6 +139,27 @@ func TestGradebookDetail(t *testing.T) {
 	}
 	if len(resp.Data.Answers[0].Parts) != 1 || resp.Data.Score == nil || resp.Data.Score.Points == nil || *resp.Data.Score.Points != 1 {
 		t.Fatalf("detail = %+v", resp.Data)
+	}
+}
+
+// Regression: the cell returned the name and email of any user id, course
+// member or not.
+func TestGradebookDetailHidesOutsiders(t *testing.T) {
+	h := NewHandler(slog.New(slog.DiscardHandler))
+	mockDB := database.NewMockDBTX()
+	stubCourseAdmin(mockDB, 7)
+	mockDB.StubQuery("name: GetUser :one", [][]any{{
+		"stranger", "stranger@school.edu", "Stranger", pgtype.Bool{}, pgtype.Timestamp{}, pgtype.Timestamp{},
+	}}, nil)
+	mockDB.StubQuery("name: GetWorksheet :one", worksheetRow(t, 4, 7, "published"), nil)
+	useMockDB(t, mockDB)
+	req := gradebookRequest("/api/admin/worksheets/4/students/stranger?course_id=7", map[string]string{
+		"id": "4", "userId": "stranger",
+	})
+	rr := httptest.NewRecorder()
+	h.detail(rr, req)
+	if rr.Code != http.StatusNotFound || strings.Contains(rr.Body.String(), "stranger@school.edu") {
+		t.Fatalf("status = %d, body: %s", rr.Code, rr.Body.String())
 	}
 }
 

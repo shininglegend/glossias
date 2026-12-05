@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   asAnswer,
   isItemLocked,
+  isSubmitted,
   mergeGrade,
   mergeSave,
   responseFor,
@@ -16,12 +17,24 @@ import type {
 
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
+/** Errors after which the sheet can no longer take answers: reload it. */
+const SESSION_ENDED = new Set(["not_open", "closed", "already_submitted"]);
+
+export const UNSAVED_SUBMIT_ERROR =
+  "Your latest answers aren't saved yet. Check your connection and try again.";
+
+const SAVE_DEBOUNCE_MS = 700;
+const RETRY_BASE_MS = 2000;
+const RETRY_MAX_MS = 30000;
+/** Rounds saveQueue sends before giving up on a student who keeps typing. */
+const SAVE_ROUNDS = 3;
+
 export function useWorksheetSession(worksheetId: number) {
   const api = useWorksheetsApi();
-  const [sheet, setSheet] = useState<StudentSheet | null>(null);
+  const [sheet, setSheetState] = useState<StudentSheet | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<number, AnswerValue>>({});
+  const [drafts, setDraftsState] = useState<Record<number, AnswerValue>>({});
   const [outcomes, setOutcomes] = useState<Record<number, ItemOutcome>>({});
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [checkingId, setCheckingId] = useState<number | null>(null);
@@ -29,30 +42,68 @@ export function useWorksheetSession(worksheetId: number) {
   const [passageOpen, setPassageOpen] = useState(false);
   const [activePassageId, setActivePassageId] = useState<number | null>(null);
 
+  // The refs are updated synchronously with the state so async callbacks
+  // never compare against a snapshot from before the last render.
   const sheetRef = useRef(sheet);
   const draftsRef = useRef(drafts);
+  /** Answers changed since the last value the server stored or is storing. */
   const queue = useRef(new Map<number, AnswerValue>());
+  /** Values sent to the server whose answer has not come back yet. */
+  const inFlight = useRef(new Map<number, AnswerValue>());
   const timer = useRef<number | null>(null);
-  const chain = useRef(Promise.resolve());
-  sheetRef.current = sheet;
-  draftsRef.current = drafts;
+  const retryTimer = useRef<number | null>(null);
+  const retries = useRef(0);
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
 
   const apiRef = useRef(api);
   apiRef.current = api;
 
+  const setSheet = useCallback(
+    (update: (previous: StudentSheet | null) => StudentSheet | null) => {
+      sheetRef.current = update(sheetRef.current);
+      setSheetState(sheetRef.current);
+    },
+    [],
+  );
+
+  const setDrafts = useCallback(
+    (
+      update: (
+        previous: Record<number, AnswerValue>,
+      ) => Record<number, AnswerValue>,
+    ) => {
+      draftsRef.current = update(draftsRef.current);
+      setDraftsState(draftsRef.current);
+    },
+    [],
+  );
+
+  const dropDraft = useCallback(
+    (itemId: number) => {
+      setDrafts((previous) => {
+        if (!(itemId in previous)) return previous;
+        const next = { ...previous };
+        delete next[itemId];
+        return next;
+      });
+    },
+    [setDrafts],
+  );
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    setDrafts({});
+    setDrafts(() => ({}));
     setOutcomes({});
     queue.current.clear();
     void api.get(worksheetId).then((result) => {
       if (cancelled) return;
       if (!result.success || !result.data) {
-        setSheet(null);
+        setSheet(() => null);
         setError(worksheetError(result.error));
       } else {
-        setSheet(result.data);
+        const data = result.data;
+        setSheet(() => data);
         setError(null);
       }
       setLoading(false);
@@ -60,75 +111,128 @@ export function useWorksheetSession(worksheetId: number) {
     return () => {
       cancelled = true;
     };
-  }, [api, worksheetId]);
+  }, [api, worksheetId, setDrafts, setSheet]);
 
-  const flush = useCallback((keepalive = false) => {
-    const run = chain.current.then(() => saveQueue(keepalive));
-    chain.current = run.then(
-      () => undefined,
-      () => undefined,
-    );
+  /** Run work after everything already queued, one at a time. */
+  const serial = useCallback(<T>(work: () => Promise<T>): Promise<T> => {
+    const run = chain.current.then(work);
+    chain.current = run.catch(() => undefined);
     return run;
   }, []);
+
+  /**
+   * The sheet can no longer take answers (closed, not open, submitted
+   * elsewhere). Reload it so the items lock and Submit goes away, and drop
+   * what can no longer be saved.
+   */
+  const endSession = useCallback(
+    async (code: string | undefined) => {
+      queue.current.clear();
+      inFlight.current.clear();
+      if (retryTimer.current != null) window.clearTimeout(retryTimer.current);
+      setError(worksheetError(code));
+      const current = sheetRef.current;
+      if (!current) return;
+      const result = await apiRef.current.get(current.worksheet.id);
+      if (result.success && result.data) {
+        const data = result.data;
+        setSheet(() => data);
+        setDrafts(() => ({}));
+        setSaveState("idle");
+      }
+    },
+    [setDrafts, setSheet],
+  );
+
+  const scheduleRetry = useCallback(() => {
+    if (retryTimer.current != null) window.clearTimeout(retryTimer.current);
+    const delay = Math.min(RETRY_BASE_MS * 2 ** retries.current, RETRY_MAX_MS);
+    retries.current += 1;
+    retryTimer.current = window.setTimeout(() => {
+      retryTimer.current = null;
+      void flushRef.current();
+    }, delay);
+  }, []);
+
+  /** Send the queue. Resolves true when nothing is left unsaved. */
+  const saveQueue = useCallback(
+    async (keepalive: boolean): Promise<boolean> => {
+      for (let round = 0; round < SAVE_ROUNDS; round++) {
+        const current = sheetRef.current;
+        if (!current) return queue.current.size === 0;
+        if (queue.current.size === 0) return true;
+        const batch = new Map(queue.current);
+        for (const [id, value] of batch) inFlight.current.set(id, value);
+        setSaveState("saving");
+        const answers = [...batch.entries()].map(([itemId, value]) => ({
+          itemId,
+          value,
+        }));
+        const result = await apiRef.current.save(
+          current.worksheet.id,
+          answers,
+          keepalive,
+        );
+        for (const id of batch.keys()) inFlight.current.delete(id);
+        if (!result.success || !result.data) {
+          if (SESSION_ENDED.has(result.error ?? "")) {
+            await endSession(result.error);
+            return false;
+          }
+          setSaveState("error");
+          setError(worksheetError(result.error));
+          scheduleRetry();
+          return false;
+        }
+        retries.current = 0;
+        const saved = result.data;
+        setSheet((previous) =>
+          previous ? mergeSave(previous, saved) : previous,
+        );
+        const locked = new Set(saved.locked);
+        const savedIds = new Set(saved.saved.map((row) => row.itemId));
+        for (const [id, value] of batch) {
+          if (locked.has(id)) {
+            queue.current.delete(id);
+            continue;
+          }
+          const latest = queue.current.get(id);
+          if (savedIds.has(id) && latest && sameAnswer(latest, value)) {
+            queue.current.delete(id);
+          }
+        }
+        for (const id of locked) dropDraft(id);
+        setError(null);
+        if (queue.current.size === 0) {
+          setSaveState("saved");
+          return true;
+        }
+      }
+      return queue.current.size === 0;
+    },
+    [dropDraft, endSession, scheduleRetry, setSheet],
+  );
+
+  const flush = useCallback(
+    (keepalive = false) => {
+      if (timer.current != null) {
+        window.clearTimeout(timer.current);
+        timer.current = null;
+      }
+      return serial(() => saveQueue(keepalive));
+    },
+    [saveQueue, serial],
+  );
 
   const flushRef = useRef(flush);
   flushRef.current = flush;
 
-  async function saveQueue(keepalive: boolean) {
-    const current = sheetRef.current;
-    if (!current || queue.current.size === 0) return;
-    const batch = new Map(queue.current);
-    setSaveState("saving");
-    const answers = [...batch.entries()].map(([itemId, value]) => ({
-      itemId,
-      value,
-    }));
-    const result = await apiRef.current.save(
-      current.worksheet.id,
-      answers,
-      keepalive,
-    );
-    if (!result.success || !result.data) {
-      setSaveState("error");
-      setError(worksheetError(result.error));
-      return;
-    }
-    const saved = result.data;
-    setSheet((previous) => (previous ? mergeSave(previous, saved) : previous));
-    const locked = new Set(saved.locked);
-    const savedIds = new Set(saved.saved.map((response) => response.itemId));
-    for (const [id, value] of batch) {
-      if (locked.has(id)) {
-        queue.current.delete(id);
-        continue;
-      }
-      const latest = queue.current.get(id);
-      if (savedIds.has(id) && latest && sameAnswer(latest, value)) {
-        queue.current.delete(id);
-      }
-    }
-    if (locked.size > 0) {
-      setDrafts((previous) => {
-        const next = { ...previous };
-        let changed = false;
-        for (const id of locked) {
-          if (id in next) {
-            delete next[id];
-            changed = true;
-          }
-        }
-        return changed ? next : previous;
-      });
-    }
-    setSaveState(queue.current.size === 0 ? "saved" : "saving");
-    if (queue.current.size > 0) void flushRef.current(keepalive);
-  }
-
   const schedule = useCallback(() => {
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      timer.current = null;
       void flushRef.current();
-    }, 700);
+    }, SAVE_DEBOUNCE_MS);
   }, []);
 
   useEffect(() => {
@@ -143,28 +247,29 @@ export function useWorksheetSession(worksheetId: number) {
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", onHide);
-      if (timer.current != null) window.clearTimeout(timer.current);
+      if (retryTimer.current != null) window.clearTimeout(retryTimer.current);
       void flushRef.current(true);
     };
+  }, []);
+
+  const lockedNow = useCallback((itemId: number): boolean => {
+    const current = sheetRef.current;
+    if (!current) return true;
+    const item = current.items.find((candidate) => candidate.id === itemId);
+    if (!item) return true;
+    return isItemLocked(
+      item,
+      responseFor(current.responses, itemId),
+      current.settings,
+      current.score,
+      current.window,
+    );
   }, []);
 
   const update = useCallback(
     (itemId: number, value: AnswerValue) => {
       const current = sheetRef.current;
-      if (!current) return;
-      const item = current.items.find((candidate) => candidate.id === itemId);
-      if (!item) return;
-      if (
-        isItemLocked(
-          item,
-          responseFor(current.responses, itemId),
-          current.settings,
-          current.score,
-          current.window,
-        )
-      ) {
-        return;
-      }
+      if (!current || lockedNow(itemId)) return;
       setDrafts((previous) => ({ ...previous, [itemId]: value }));
       setOutcomes((previous) => {
         if (!previous[itemId]) return previous;
@@ -172,12 +277,16 @@ export function useWorksheetSession(worksheetId: number) {
         delete next[itemId];
         return next;
       });
-      const server = asAnswer(responseFor(current.responses, itemId)?.value);
-      if (sameAnswer(value, server)) queue.current.delete(itemId);
+      // Compare with what the server will hold once the request in flight
+      // lands, not with the stored value it is about to replace.
+      const baseline = inFlight.current.has(itemId)
+        ? inFlight.current.get(itemId)!
+        : asAnswer(responseFor(current.responses, itemId)?.value);
+      if (sameAnswer(value, baseline)) queue.current.delete(itemId);
       else queue.current.set(itemId, value);
       schedule();
     },
-    [schedule],
+    [lockedNow, schedule, setDrafts],
   );
 
   const valueFor = useCallback(
@@ -198,57 +307,93 @@ export function useWorksheetSession(worksheetId: number) {
     });
   };
 
-  const checkItem = useCallback(async (itemId: number) => {
-    const current = sheetRef.current;
-    if (!current) return;
-    await flushRef.current();
-    const value =
-      draftsRef.current[itemId] ??
-      asAnswer(responseFor(sheetRef.current?.responses, itemId)?.value);
-    setCheckingId(itemId);
-    const result = await apiRef.current.check(
-      current.worksheet.id,
-      [itemId],
-      [{ itemId, value }],
-    );
-    setCheckingId(null);
-    if (!result.success || !result.data) {
-      setError(worksheetError(result.error));
-      return;
-    }
-    setError(null);
-    setSheet((previous) =>
-      previous ? mergeGrade(previous, result.data!) : previous,
-    );
-    rememberOutcomes(result.data.items);
-    queue.current.delete(itemId);
-    setDrafts((previous) => {
-      if (!(itemId in previous)) return previous;
-      const next = { ...previous };
-      delete next[itemId];
-      return next;
-    });
-  }, []);
+  const checkItem = useCallback(
+    (itemId: number) =>
+      serial(async () => {
+        const current = sheetRef.current;
+        if (!current) return;
+        if (timer.current != null) {
+          window.clearTimeout(timer.current);
+          timer.current = null;
+        }
+        await saveQueue(false);
+        const value = Object.prototype.hasOwnProperty.call(
+          draftsRef.current,
+          itemId,
+        )
+          ? draftsRef.current[itemId]
+          : asAnswer(responseFor(sheetRef.current?.responses, itemId)?.value);
+        setCheckingId(itemId);
+        inFlight.current.set(itemId, value);
+        const result = await apiRef.current.check(
+          current.worksheet.id,
+          [itemId],
+          [{ itemId, value }],
+        );
+        inFlight.current.delete(itemId);
+        setCheckingId(null);
+        if (!result.success || !result.data) {
+          if (SESSION_ENDED.has(result.error ?? "")) {
+            await endSession(result.error);
+          } else {
+            setError(worksheetError(result.error));
+          }
+          return;
+        }
+        setError(null);
+        const outcome = result.data;
+        setSheet((previous) =>
+          previous ? mergeGrade(previous, outcome) : previous,
+        );
+        rememberOutcomes(outcome.items);
+        // Keep anything typed while the check was in flight, unless the
+        // check locked the item.
+        const pending = queue.current.get(itemId);
+        const draft = draftsRef.current[itemId];
+        if (lockedNow(itemId)) {
+          queue.current.delete(itemId);
+          dropDraft(itemId);
+          return;
+        }
+        if (pending && sameAnswer(pending, value)) queue.current.delete(itemId);
+        if (draft === undefined || sameAnswer(draft, value)) dropDraft(itemId);
+      }),
+    [dropDraft, endSession, lockedNow, saveQueue, serial, setSheet],
+  );
 
   const submit = useCallback(async () => {
     const current = sheetRef.current;
     if (!current) return;
-    await flushRef.current();
     setSubmitting(true);
+    const saved = await flush();
+    if (!saved || queue.current.size > 0) {
+      setSubmitting(false);
+      // endSession already explained a closed or submitted sheet.
+      const now = sheetRef.current;
+      if (now && !now.window.closed && !isSubmitted(now.score)) {
+        setError(UNSAVED_SUBMIT_ERROR);
+      }
+      return;
+    }
     const result = await apiRef.current.submit(current.worksheet.id);
     setSubmitting(false);
     if (!result.success || !result.data) {
-      setError(worksheetError(result.error));
+      if (SESSION_ENDED.has(result.error ?? "")) {
+        await endSession(result.error);
+      } else {
+        setError(worksheetError(result.error));
+      }
       return;
     }
     setError(null);
+    const outcome = result.data;
     setSheet((previous) =>
-      previous ? mergeGrade(previous, result.data!) : previous,
+      previous ? mergeGrade(previous, outcome) : previous,
     );
-    rememberOutcomes(result.data.items);
+    rememberOutcomes(outcome.items);
     queue.current.clear();
-    setDrafts({});
-  }, []);
+    setDrafts(() => ({}));
+  }, [endSession, flush, setDrafts, setSheet]);
 
   const openPassage = useCallback((id: number) => {
     setActivePassageId(id);

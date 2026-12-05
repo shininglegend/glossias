@@ -1,6 +1,9 @@
 import { useCallback, useMemo } from "react";
-import { useAuthenticatedFetch } from "~/lib/authFetch";
 import type { APIResponse } from "~/services/api";
+import {
+  requestErrorMessage,
+  useWorksheetRequest,
+} from "~/services/worksheetRequest";
 import type {
   AnswerPayload,
   GradeOutcome,
@@ -53,39 +56,21 @@ export function worksheetError(error: string | undefined): string {
 }
 
 export function useWorksheetsApi() {
-  const authenticatedFetch = useAuthenticatedFetch();
+  const request = useWorksheetRequest();
 
+  // Student calls never throw: a failure comes back as {success: false}.
   const call = useCallback(
     async <T>(path: string, init?: RequestInit): Promise<APIResponse<T>> => {
       try {
-        const response = await authenticatedFetch(`/api${path}`, {
-          ...init,
-          headers: {
-            "Content-Type": "application/json",
-            ...(init?.headers ?? {}),
-          },
-        });
-        const body = (await response.json().catch(() => null)) as {
-          success?: boolean;
-          data?: T;
-          error?: string;
-        } | null;
-        if (!response.ok || !body?.success) {
-          return {
-            success: false,
-            error: body?.error || `HTTP ${response.status}`,
-          };
-        }
-        return { success: true, data: body.data };
+        return { success: true, data: await request<T>(`/api${path}`, init) };
       } catch (error) {
         return {
           success: false,
-          error:
-            error instanceof Error ? error.message : "Something went wrong.",
+          error: requestErrorMessage(error, "Something went wrong."),
         };
       }
     },
-    [authenticatedFetch],
+    [request],
   );
 
   return useMemo(

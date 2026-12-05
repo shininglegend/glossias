@@ -14,6 +14,8 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/mux"
@@ -112,9 +114,11 @@ func main() {
 		logger.Warn("BETTERSTACK_UPTIME_TOKEN/BETTERSTACK_REQUESTER_EMAIL and BETTERSTACK_WEBHOOK_URL not set; a payments pause or an AI grading outage will only appear in logs")
 	}
 	var produceGrading *models.ProduceGradingService
+	var worksheetGrading *worksheets.AIGradingService
 	if grader, ok := models.NewAnthropicGraderFromEnv(); ok {
 		produceGrading = models.NewProduceGradingService(grader, logger)
-		worksheets.SetAIGrading(worksheets.NewAIGradingService(grader, logger))
+		worksheetGrading = worksheets.NewAIGradingService(grader, logger)
+		worksheets.SetAIGrading(worksheetGrading)
 		logger.Info("AI grading enabled", "model", models.GradingModel)
 	} else {
 		logger.Warn("ANTHROPIC_API_KEY not set; Produce submissions and worksheet answers that need AI will be stored ungraded")
@@ -163,8 +167,33 @@ func main() {
 	}
 
 	logger.Info("starting server", "addr", srv.Addr)
-	if err := srv.ListenAndServe(); err != nil {
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	select {
+	case err := <-serveErr:
 		logger.Error("server error", "error", err)
 		os.Exit(1)
+	case sig := <-stop:
+		logger.Info("shutting down", "signal", sig.String())
+	}
+	// Stop taking requests, then let in-flight worksheet AI grading settle so
+	// a redeploy does not strand answers in pending_ai. Answers a job still
+	// cannot settle reach the teacher queue after ten minutes.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		logger.Warn("server shutdown", "error", err)
+	}
+	done := make(chan struct{})
+	go func() {
+		worksheetGrading.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		logger.Warn("worksheet AI grading still running at shutdown; unfinished answers will reach the teacher queue")
 	}
 }

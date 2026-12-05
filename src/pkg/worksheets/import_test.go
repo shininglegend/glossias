@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"glossias/src/pkg/database"
@@ -64,6 +66,25 @@ func TestImportWeeksOneToSixDropKeys(t *testing.T) {
 	if len(flags) != 1 || flags[0] != "needs_key" {
 		t.Fatalf("stored flags = %#v", flags)
 	}
+	// Regression: the import revision held {code, sourceRef, items: <count>},
+	// which Restore cannot read.
+	revs := mock.Calls("name: CreateWorksheetRevision")
+	if len(revs) != 1 {
+		t.Fatalf("revisions = %d", len(revs))
+	}
+	var snap struct {
+		Worksheet Worksheet `json:"worksheet"`
+		Items     []Item    `json:"items"`
+	}
+	var raw string
+	for _, arg := range revs[0].Args {
+		if text := fmt.Sprint(arg); strings.HasPrefix(text, "{") {
+			raw = text
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &snap); err != nil || snap.Worksheet.Code != "1.1" || len(snap.Items) != 1 || snap.Items[0].ID != 3 {
+		t.Fatalf("import snapshot = %s (%v)", raw, err)
+	}
 }
 
 func TestImportRefusesPublished(t *testing.T) {
@@ -77,6 +98,43 @@ func TestImportRefusesPublished(t *testing.T) {
 		Items:     []ImportItem{instructionItem()},
 	})
 	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Regression: re-running the importer deleted a draft the professor had
+// already edited, and its history with it.
+func TestImportRefusesEditedDraftUnlessReplace(t *testing.T) {
+	edited := worksheetRow(4, 1, "7.1", 7, 1, "draft")
+	edited[13] = int32(3)
+	mock := database.NewMockDBTX()
+	mock.StubQuery("name: GetWorksheetByCode :one", [][]any{edited}, nil)
+	SetDB(mock)
+	t.Cleanup(func() { SetDB(struct{}{}) })
+	_, err := ImportDraft(context.Background(), ImportRequest{
+		CourseID:  1,
+		Worksheet: &ImportWorksheet{Code: "7.1", LanguageCode: LangHebrew},
+		Items:     []ImportItem{instructionItem()},
+	})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(mock.Calls("DELETE FROM worksheets")); n != 0 {
+		t.Fatalf("deletes = %d, want none", n)
+	}
+}
+
+// Regression: imported charts were stored without the chart schema check.
+func TestImportRejectsInvalidChart(t *testing.T) {
+	_, err := prepareImport(ImportRequest{
+		CourseID: 1,
+		Charts: []ImportChart{{
+			Key:        "07-paal-qatal",
+			Definition: json.RawMessage(`{"shape":"qatal","binyan":"paal","columns":["אתה"],"rows":["מָצָא"]}`),
+			AnswerKey:  json.RawMessage(`{"cells":{"מָצָא/אתה":{"accepted":["מָצָאתָ"]}}}`),
+		}},
+	})
+	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v", err)
 	}
 }

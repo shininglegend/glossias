@@ -63,7 +63,16 @@ func GradedForms(lang string, answers, marks []string) []GradedForm {
 // preview. The verdict cache and the student's rows are not touched. If the
 // model cannot answer, the outcome is the teacher queue.
 func TryItem(ctx context.Context, actor string, sheet Worksheet, item Item, response json.RawMessage) (TryOutcome, error) {
-	marks := grading.EffectiveGradedMarks(sheetMarks(sheet.Settings), item.GradedMarks)
+	// A chart-backed grid grades against the chart's cells and key, exactly
+	// as a student's check does.
+	charts, err := gradingCharts(ctx, sheet.CourseID, map[int]Item{item.ID: item}, []int{item.ID})
+	if err != nil {
+		return TryOutcome{}, err
+	}
+	if item, _, err = charts.apply(item); err != nil {
+		return TryOutcome{}, err
+	}
+	marks := grading.EffectiveGradedMarks(ParseSettings(sheet.Settings).GradedMarks, item.GradedMarks)
 	result, err := grading.Grade(grading.Item{
 		Type:        item.Type,
 		Points:      item.Points,
@@ -110,7 +119,7 @@ func SuggestAnswers(ctx context.Context, actor string, sheet Worksheet, item Ite
 	plain := plainPrompt(item.Config)
 	req := models.WorksheetSuggestRequest{
 		ItemType:     item.Type,
-		Language:     answerLanguage(sheet.LanguageCode, item.Config),
+		Language:     grading.AnswerLanguage(sheet.LanguageCode, configuredLanguage(item.Config)),
 		Prompt:       plain,
 		PictureFacts: pictureFacts(item.Config),
 		HasPicture:   hasPicture(item.Config),
@@ -175,25 +184,6 @@ func teacherVerdict(v grading.Verdict) string {
 	default:
 		return string(v)
 	}
-}
-
-func sheetMarks(settings json.RawMessage) []string {
-	var body struct {
-		Marks []string `json:"graded_marks"`
-	}
-	_ = json.Unmarshal(settings, &body)
-	return body.Marks
-}
-
-func answerLanguage(sheetLang string, config json.RawMessage) string {
-	var body struct {
-		Language string `json:"language"`
-	}
-	_ = json.Unmarshal(config, &body)
-	if body.Language == "" || body.Language == "target" {
-		return sheetLang
-	}
-	return body.Language
 }
 
 func pictureFacts(config json.RawMessage) string {

@@ -79,7 +79,12 @@ func TestReleasedKey(t *testing.T) {
 	}{
 		{StateSaved, 0, false},
 		{StateCorrect, 1, true},
-		{StatePendingAI, 1, true},
+		// A pending answer can come back incorrect and reopen while checks
+		// are left, so its key stays hidden until the checks are used up.
+		{StatePendingAI, 1, false},
+		{StatePendingTeacher, 1, false},
+		{StatePendingAI, 2, true},
+		{StatePendingTeacher, 2, true},
 		{StateIncorrect, 1, false}, // one more check allowed
 		{StateIncorrect, 2, true},
 		{StatePartial, 2, true},

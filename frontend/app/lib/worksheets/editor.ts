@@ -1,4 +1,5 @@
 import type { WorksheetItemType } from "~/types/worksheetStudent";
+import { mixedScriptRanges } from "./richtext/runs";
 
 export interface EditorIssue {
   code: string;
@@ -41,6 +42,12 @@ export interface EditorSheet {
   dueAt?: string | null;
   updatedAt?: string;
 }
+
+/** Worksheet languages the backend accepts (worksheets.LangHebrew/LangGreek). */
+export const worksheetLanguages: { code: string; label: string }[] = [
+  { code: "he", label: "Hebrew" },
+  { code: "grc", label: "Greek" },
+];
 
 export const insertMenu: { type: WorksheetItemType; label: string }[] = [
   { type: "instruction", label: "Instructions" },
@@ -199,9 +206,15 @@ function hasAnswer(key: EditorItem["answerKey"]): boolean {
   return false;
 }
 
+// Matches Go chartBacked: the reference must name a chart by key or id.
 function chartBacked(config: Record<string, unknown>): boolean {
-  const ref = config.chart_ref;
-  return !!ref && typeof ref === "object";
+  const ref = config.chart_ref as
+    { chart_key?: unknown; chart_id?: unknown } | null | undefined;
+  if (!ref || typeof ref !== "object") return false;
+  return (
+    (typeof ref.chart_key === "string" && ref.chart_key !== "") ||
+    (typeof ref.chart_id === "number" && ref.chart_id > 0)
+  );
 }
 
 function mediaRefs(value: unknown): number[] {
@@ -234,7 +247,7 @@ function mixes(value: unknown): boolean {
   const walk = (node: unknown) => {
     if (found) return;
     if (typeof node === "string") {
-      if (wordMixes(node)) found = true;
+      if (mixedScriptRanges(node).length > 0) found = true;
       return;
     }
     if (Array.isArray(node)) node.forEach(walk);
@@ -243,22 +256,6 @@ function mixes(value: unknown): boolean {
   };
   walk(value);
   return found;
-}
-
-function wordMixes(text: string): boolean {
-  for (const word of text.split(/\s+/)) {
-    let hebrew = false;
-    let greek = false;
-    let latin = false;
-    for (const ch of word) {
-      const code = ch.codePointAt(0) ?? 0;
-      if (code >= 0x0590 && code <= 0x05ff) hebrew = true;
-      else if (code >= 0x0370 && code <= 0x03ff) greek = true;
-      else if (/[A-Za-z]/.test(ch)) latin = true;
-    }
-    if ((hebrew && latin) || (hebrew && greek) || (greek && latin)) return true;
-  }
-  return false;
 }
 
 export function moveItem(

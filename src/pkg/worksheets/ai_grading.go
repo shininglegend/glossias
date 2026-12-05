@@ -13,7 +13,10 @@ package worksheets
 // unparseable verdicts, and quota refusals do not.
 //
 // With no service installed, answers stay pending_ai. That is the ungraded
-// state, and startup logs a warning when ANTHROPIC_API_KEY is unset.
+// state, and startup logs a warning when ANTHROPIC_API_KEY is unset. A
+// pending_ai answer whose job never settles (no service, a lost job at a
+// redeploy, a store failure) joins the teacher review queue after ten
+// minutes (ListPendingTeacherQueue), so it is never stranded.
 
 import (
 	"context"
@@ -129,7 +132,8 @@ func (s *AIGradingService) grade(ctx context.Context, job aiJob) error {
 		if err == nil {
 			storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), aiStoreTimeout)
 			defer cancel()
-			return s.applyVerdict(storeCtx, job, cached.Verdict, floatOrZero(cached.Confidence), cached.Feedback)
+			_, err := s.applyVerdict(storeCtx, job, cached.Verdict, floatOrZero(cached.Confidence), cached.Feedback)
+			return err
 		}
 		if !errors.Is(err, ErrNotFound) {
 			s.log.WarnContext(ctx, "Could not read the AI verdict cache", "error", err, "itemID", job.Item.ID)
@@ -158,10 +162,16 @@ func (s *AIGradingService) grade(ctx context.Context, job aiJob) error {
 		// Fail open: the teacher queue holds the answer until the model can grade it.
 		return s.routeToTeacher(storeCtx, job)
 	}
-	if norm != "" {
+	applied, err := s.applyVerdict(storeCtx, job, grade.Verdict, grade.Confidence, grade.Feedback)
+	if err != nil {
+		return err
+	}
+	// A verdict that matched no row graded an answer that has since changed
+	// (or a key that has since been replaced); it is not cached.
+	if applied && norm != "" {
 		s.remember(storeCtx, job, norm, prompt.ID, grade)
 	}
-	return s.applyVerdict(storeCtx, job, grade.Verdict, grade.Confidence, grade.Feedback)
+	return nil
 }
 
 func (s *AIGradingService) activePrompt(ctx context.Context) GradingPrompt {
@@ -182,7 +192,7 @@ func (s *AIGradingService) request(ctx context.Context, job aiJob, system string
 	return models.WorksheetGradeRequest{
 		SystemPrompt:      system,
 		ItemType:          job.Item.Type,
-		Language:          answerLang(job.Language, stim.Language),
+		Language:          grading.AnswerLanguage(job.Language, stim.Language),
 		GradedMarks:       job.GradedMarks,
 		Prompt:            stim.Prompt,
 		PictureFacts:      stim.PictureFacts,
@@ -201,13 +211,14 @@ func (s *AIGradingService) request(ctx context.Context, job aiJob, system string
 	}
 }
 
-func (s *AIGradingService) applyVerdict(ctx context.Context, job aiJob, verdict string, confidence float64, feedback string) error {
+func (s *AIGradingService) applyVerdict(ctx context.Context, job aiJob, verdict string, confidence float64, feedback string) (bool, error) {
 	state, source, points := decide(verdict, confidence, job.Item.Points)
 	return s.settle(ctx, job, state, source, feedback, &confidence, points, verdict)
 }
 
 func (s *AIGradingService) routeToTeacher(ctx context.Context, job aiJob) error {
-	return s.settle(ctx, job, StatePendingTeacher, "", "", nil, nil, "")
+	_, err := s.settle(ctx, job, StatePendingTeacher, "", "", nil, nil, "")
+	return err
 }
 
 // decide turns a model verdict into the row to store. Partial and
@@ -228,10 +239,12 @@ func decide(verdict string, confidence, points float64) (state, source string, a
 	}
 }
 
-func (s *AIGradingService) settle(ctx context.Context, job aiJob, state, source, feedback string, confidence, points *float64, modelVerdict string) error {
+func (s *AIGradingService) settle(ctx context.Context, job aiJob, state, source, feedback string, confidence, points *float64, modelVerdict string) (bool, error) {
 	// The verdict and the gradebook row commit together. A student who
 	// reopened the answer (zero rows) keeps the newer response, and the
-	// score is left as it was.
+	// score is left as it was. The match includes the answer value, so a
+	// verdict for an older answer never lands on a newer one.
+	applied := false
 	_, err := UpdateScoreTx(ctx, job.UserID, job.Item.WorksheetID, func(txCtx context.Context, current Score) (Score, error) {
 		n, err := queries.SettleWorksheetAIResponse(txCtx, db.SettleWorksheetAIResponseParams{
 			UserID:        job.UserID,
@@ -242,6 +255,7 @@ func (s *AIGradingService) settle(ctx context.Context, job aiJob, state, source,
 			AiConfidence:  formatFloat(confidence),
 			Feedback:      feedback,
 			PointsAwarded: formatFloat(points),
+			Value:         string(job.Answer),
 		})
 		if err != nil {
 			return Score{}, err
@@ -249,6 +263,7 @@ func (s *AIGradingService) settle(ctx context.Context, job aiJob, state, source,
 		if n == 0 {
 			return current, nil
 		}
+		applied = true
 		items, err := ListItems(txCtx, job.Item.WorksheetID)
 		if err != nil {
 			return Score{}, err
@@ -271,7 +286,7 @@ func (s *AIGradingService) settle(ctx context.Context, job aiJob, state, source,
 		}
 		return next, nil
 	})
-	return err
+	return applied && err == nil, err
 }
 
 func (s *AIGradingService) recordAIEvent(ctx context.Context, job aiJob, state, verdict, feedback string, confidence, points *float64) error {
@@ -584,14 +599,7 @@ func answerText(itemType string, raw json.RawMessage) string {
 
 func normalizedAnswer(job aiJob) string {
 	stim := mergedStimulus(job)
-	return normalizeResponse(job.Item.Type, answerLang(job.Language, stim.Language), job.GradedMarks, job.Answer)
-}
-
-func answerLang(worksheet, configured string) string {
-	if configured == "" || configured == "target" {
-		return worksheet
-	}
-	return configured
+	return normalizeResponse(job.Item.Type, grading.AnswerLanguage(job.Language, stim.Language), job.GradedMarks, job.Answer)
 }
 
 // normalizeResponse is the verdict-cache key. Sets are sorted so the same

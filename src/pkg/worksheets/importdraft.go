@@ -18,8 +18,11 @@ import (
 // The admin endpoint validates it against the item-type schemas and stores
 // it as a draft. Weeks 1–6 items are stored without answer keys.
 type ImportRequest struct {
-	CourseID  int              `json:"courseId"`
-	SavedBy   string           `json:"-"`
+	CourseID int    `json:"courseId"`
+	SavedBy  string `json:"-"`
+	// Replace lets the import delete a draft that has been edited since it
+	// was imported (the admin route's ?replace=1).
+	Replace   bool             `json:"-"`
 	Worksheet *ImportWorksheet `json:"worksheet"`
 	Items     []ImportItem     `json:"items"`
 	Media     []ImportMedia    `json:"media"`
@@ -54,7 +57,10 @@ type ImportItem struct {
 	PassageName    string          `json:"passageName,omitempty"`
 }
 
-// ImportMedia is a library entry. Named resources arrive with no file or link.
+// ImportMedia is a library entry. Named resources arrive with no file or
+// link; the professor uploads the file in the library. FilePath is the
+// importer's local file name and is never stored: nothing has been uploaded
+// to storage, so the row stays a placeholder the checklist reports.
 type ImportMedia struct {
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
@@ -122,6 +128,7 @@ type preparedImport struct {
 	passages []ImportPassage
 	charts   []ImportChart
 	savedBy  string
+	replace  bool
 }
 
 func prepareImport(in ImportRequest) (preparedImport, error) {
@@ -137,6 +144,7 @@ func prepareImport(in ImportRequest) (preparedImport, error) {
 		passages: in.Passages,
 		charts:   in.Charts,
 		savedBy:  in.SavedBy,
+		replace:  in.Replace,
 	}
 	for _, m := range out.media {
 		if m.Name == "" {
@@ -146,10 +154,15 @@ func prepareImport(in ImportRequest) (preparedImport, error) {
 			return preparedImport{}, err
 		}
 	}
+	seenPassage := map[string]bool{}
 	for _, p := range out.passages {
 		if p.Name == "" {
 			return preparedImport{}, fmt.Errorf("%w: passage name", ErrInvalid)
 		}
+		if seenPassage[p.Name] {
+			return preparedImport{}, fmt.Errorf("%w: duplicate passage %s", ErrInvalid, p.Name)
+		}
+		seenPassage[p.Name] = true
 		if err := requireJSON(p.Lines, "passage lines"); err != nil {
 			return preparedImport{}, err
 		}
@@ -168,6 +181,12 @@ func prepareImport(in ImportRequest) (preparedImport, error) {
 		}
 		if err := requireJSON(c.AnswerKey, "chart answer key"); err != nil {
 			return preparedImport{}, err
+		}
+		if !asciiKey(c.Key) {
+			return preparedImport{}, fmt.Errorf("%w: chart key %s must be ASCII", ErrInvalid, c.Key)
+		}
+		if err := validateChartDocument(c.Definition, c.AnswerKey); err != nil {
+			return preparedImport{}, fmt.Errorf("chart %s: %w", c.Key, err)
 		}
 	}
 	if in.Worksheet == nil {
@@ -195,7 +214,7 @@ func prepareImport(in ImportRequest) (preparedImport, error) {
 	}
 	sheet.Week, sheet.Part = week, part
 	if isNullJSON(sheet.Settings) {
-		sheet.Settings = json.RawMessage(`{"feedback":"per_item","graded_marks":[]}`)
+		sheet.Settings = DefaultSettings()
 	}
 	if err := ValidateWorksheet(sheet); err != nil {
 		return preparedImport{}, err
@@ -345,6 +364,12 @@ func writeImport(ctx context.Context, in preparedImport) (ImportResult, error) {
 			if existing.Status != StatusDraft {
 				return ImportResult{}, fmt.Errorf("%w: worksheet %s is published", ErrConflict, in.sheet.Code)
 			}
+			// An import is stored at version 1; any editor save bumps it.
+			// Replacing an edited draft would delete that work and its
+			// history, so it takes an explicit replace.
+			if existing.Version > 1 && !in.replace {
+				return ImportResult{}, fmt.Errorf("%w: draft %s has been edited since it was imported; import again with replace to discard those edits", ErrConflict, in.sheet.Code)
+			}
 			if err := DeleteWorksheet(ctx, existing.ID); err != nil {
 				return ImportResult{}, err
 			}
@@ -390,24 +415,14 @@ func writeImport(ctx context.Context, in preparedImport) (ImportResult, error) {
 		}
 		result.WorksheetID = created.ID
 		result.Code = created.Code
-		if err := insertImportItems(ctx, created.ID, in.items, passageIDs); err != nil {
-			return ImportResult{}, err
-		}
-		result.ItemCount = len(in.items)
-		snap, err := json.Marshal(map[string]any{
-			"code":      created.Code,
-			"sourceRef": created.SourceRef,
-			"items":     len(in.items),
-		})
+		items, err := insertImportItems(ctx, created.ID, in.items, passageIDs)
 		if err != nil {
 			return ImportResult{}, err
 		}
-		if _, err := CreateRevision(ctx, Revision{
-			WorksheetID: created.ID,
-			Snapshot:    snap,
-			Reason:      "import",
-			SavedBy:     in.savedBy,
-		}); err != nil {
+		result.ItemCount = len(in.items)
+		// The standard {worksheet, items} snapshot, so History can restore
+		// the draft as imported.
+		if err := createSnapshotRevision(ctx, created, items, "import", in.savedBy); err != nil {
 			return ImportResult{}, err
 		}
 	}
@@ -469,10 +484,8 @@ func upsertImportMedia(ctx context.Context, courseID int, media []ImportMedia) (
 	buckets := make([]string, len(media))
 	paths := make([]string, len(media))
 	for i, m := range media {
-		names[i], kinds[i], urls[i], paths[i] = m.Name, m.Kind, m.URL, m.FilePath
-		if m.FilePath != "" {
-			buckets[i] = "worksheets"
-		}
+		// buckets and paths stay empty: see ImportMedia.FilePath.
+		names[i], kinds[i], urls[i] = m.Name, m.Kind, m.URL
 	}
 	rows, err := queries.UpsertImportedWorksheetMedia(ctx, db.UpsertImportedWorksheetMediaParams{
 		CourseID:  int32(courseID),
@@ -551,9 +564,8 @@ func upsertImportCharts(ctx context.Context, courseID int, charts []ImportChart)
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) != len(charts) {
-		return nil, fmt.Errorf("import charts: stored %d of %d", len(rows), len(charts))
-	}
+	// A chart students have already filled is left as it is (the upsert
+	// skips it), so the result lists only the charts written.
 	refs := make([]ImportedRef, len(rows))
 	for i, row := range rows {
 		refs[i] = ImportedRef{ID: int(row.ChartID), Name: row.ChartKey}
@@ -561,7 +573,9 @@ func upsertImportCharts(ctx context.Context, courseID int, charts []ImportChart)
 	return refs, nil
 }
 
-func insertImportItems(ctx context.Context, worksheetID int, items []ImportItem, passageIDs map[string]int) error {
+// insertImportItems stores the items and returns them as the editor reads
+// them, so the import revision needs no second read.
+func insertImportItems(ctx context.Context, worksheetID int, items []ImportItem, passageIDs map[string]int) ([]Item, error) {
 	p := db.CreateImportedWorksheetItemsParams{
 		WorksheetID:     int32(worksheetID),
 		ClientIds:       make([]string, len(items)),
@@ -575,8 +589,10 @@ func insertImportItems(ctx context.Context, worksheetID int, items []ImportItem,
 		Gradings:        make([]string, len(items)),
 		ReviewFlags:     make([]string, len(items)),
 		PassageIds:      make([]int32, len(items)),
+		GradedMarks:     make([]string, len(items)),
 	}
 	for i, it := range items {
+		p.GradedMarks[i] = marksText(nil)
 		p.ClientIds[i] = it.ClientID
 		p.ParentClientIds[i] = it.ParentClientID
 		p.Positions[i] = int32(it.Position)
@@ -593,12 +609,34 @@ func insertImportItems(ctx context.Context, worksheetID int, items []ImportItem,
 	}
 	rows, err := queries.CreateImportedWorksheetItems(ctx, p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(rows) != len(items) {
-		return fmt.Errorf("import items: stored %d of %d", len(rows), len(items))
+		return nil, fmt.Errorf("import items: stored %d of %d", len(rows), len(items))
 	}
-	return nil
+	ids := make(map[string]int, len(rows))
+	for _, row := range rows {
+		ids[fmt.Sprint(row.ClientID)] = int(row.ItemID)
+	}
+	out := make([]Item, len(items))
+	for i, it := range items {
+		item := Item{
+			ID: ids[it.ClientID], WorksheetID: worksheetID, Position: it.Position,
+			Type: it.Type, SchemaVersion: it.SchemaVersion, Config: it.Config,
+			AnswerKey: it.AnswerKey, Points: it.Points, Grading: it.Grading,
+			ReviewFlags: nonNilStrings(it.ReviewFlags),
+		}
+		if it.ParentClientID != "" {
+			parent := ids[it.ParentClientID]
+			item.ParentID = &parent
+		}
+		if p.PassageIds[i] != 0 {
+			passage := int(p.PassageIds[i])
+			item.PassageID = &passage
+		}
+		out[i] = item
+	}
+	return out, nil
 }
 
 func keyText(raw json.RawMessage) string {

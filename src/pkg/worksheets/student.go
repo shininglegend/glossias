@@ -68,6 +68,11 @@ type Settings struct {
 	LatePolicy    string   `json:"latePolicy,omitempty"`
 }
 
+// DefaultSettings is the settings document a new worksheet starts with.
+func DefaultSettings() json.RawMessage {
+	return json.RawMessage(`{"feedback":"per_item","checks_per_item":1,"graded_marks":[]}`)
+}
+
 // ParseSettings reads worksheets.settings, defaulting to per-item feedback
 // with one check per item. Unreadable settings fall back to the defaults;
 // ValidateWorksheet keeps bad settings from being saved in the first place.

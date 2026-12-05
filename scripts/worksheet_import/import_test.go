@@ -125,6 +125,11 @@ func TestHebrewFixture(t *testing.T) {
 	if !strings.Contains(string(charts.Charts[0].AnswerKey), "מָצָאתָ") {
 		t.Fatalf("chart key = %s", charts.Charts[0].AnswerKey)
 	}
+	// Regression: charts were written with string columns, Hebrew ids, and
+	// extra properties, and the server stored them anyway.
+	if err := worksheets.ValidateChart(charts.Charts[0].Definition, charts.Charts[0].AnswerKey); err != nil {
+		t.Fatalf("chart does not match the chart schemas: %v\n%s\n%s", err, charts.Charts[0].Definition, charts.Charts[0].AnswerKey)
+	}
 }
 
 func TestGreekRejected(t *testing.T) {
@@ -292,3 +297,36 @@ func xmlEscape(s string) string {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// Regression: a red answer followed by punctuation keyed the select item to
+// word 0, and a miss did too.
+func TestTokenIndexIgnoresPunctuation(t *testing.T) {
+	lines := []string{"וַיֵּשְׁבוּ בָּאָרֶץ יוֹשְׁבֶיהָ."}
+	if got := tokenIndex(lines, "יוֹשְׁבֶיהָ"); got != 2 {
+		t.Fatalf("token after period = %d, want 2", got)
+	}
+	if got := tokenIndex([]string{"אֶת־הָאָרֶץ טוֹבָה"}, "הָאָרֶץ"); got != 0 {
+		t.Fatalf("maqaf part = %d, want 0", got)
+	}
+	if got := tokenIndex(lines, "מֶלֶךְ"); got != -1 {
+		t.Fatalf("miss = %d, want -1", got)
+	}
+}
+
+// Regression: two passage blocks in one worksheet shared one name, and the
+// server's upsert failed with a 500.
+func TestSecondPassageGetsItsOwnName(t *testing.T) {
+	b := &sheetBuilder{code: "19.1", week: 19, part: 1, files: map[string][]byte{}}
+	b.consume([]line{
+		{runs: []run{{text: "Passage:"}}},
+		{runs: []run{{text: "וַיֵּשְׁבוּ בָּאָרֶץ"}}},
+		{},
+		{runs: []run{{text: "Passage:"}}},
+		{runs: []run{{text: "יוֹשְׁבֶיהָ בָּאָרֶץ"}}},
+		{},
+	})
+	b.flushPassage()
+	if len(b.passages) != 2 || b.passages[0].Name == b.passages[1].Name {
+		t.Fatalf("passages = %+v", b.passages)
+	}
+}

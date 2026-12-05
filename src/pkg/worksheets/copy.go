@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"glossias/schemas/worksheets"
 	"glossias/src/pkg/generated/db"
@@ -156,6 +157,7 @@ func insertRows(ctx context.Context, worksheetID int, rows []insertRow) error {
 		Gradings:        make([]string, len(rows)),
 		ReviewFlags:     make([]string, len(rows)),
 		PassageIds:      make([]int32, len(rows)),
+		GradedMarks:     make([]string, len(rows)),
 	}
 	for i, row := range rows {
 		item := row.item
@@ -171,7 +173,8 @@ func insertRows(ctx context.Context, worksheetID int, rows []insertRow) error {
 		p.AnswerKeys[i] = keyText(item.AnswerKey)
 		p.Points[i] = strconv.FormatFloat(item.Points, 'f', -1, 64)
 		p.Gradings[i] = item.Grading
-		p.ReviewFlags[i] = stringsJoin(item.ReviewFlags)
+		p.ReviewFlags[i] = strings.Join(item.ReviewFlags, ",")
+		p.GradedMarks[i] = marksText(item.GradedMarks)
 		if item.PassageID != nil {
 			p.PassageIds[i] = int32(*item.PassageID)
 		}
@@ -184,17 +187,6 @@ func insertRows(ctx context.Context, worksheetID int, rows []insertRow) error {
 		return fmt.Errorf("stored %d of %d items", len(stored), len(rows))
 	}
 	return nil
-}
-
-func stringsJoin(flags []string) string {
-	if len(flags) == 0 {
-		return ""
-	}
-	out := flags[0]
-	for _, flag := range flags[1:] {
-		out += "," + flag
-	}
-	return out
 }
 
 // CopyWorksheet makes an independent draft. Grades are not copied. courseID 0
@@ -224,10 +216,10 @@ func CopyWorksheet(ctx context.Context, worksheetID, courseID int, code string) 
 	}
 	var created Worksheet
 	err = models.WithTransaction(ctx, func(txCtx context.Context) error {
-		mediaMap, passageMap := map[int]int{}, map[int]int{}
+		var libs libraryMap
 		if courseID != source.CourseID {
 			var err error
-			mediaMap, passageMap, err = copyLibraries(txCtx, source.CourseID, courseID)
+			libs, err = copyLibraries(txCtx, source.CourseID, courseID)
 			if err != nil {
 				return err
 			}
@@ -246,9 +238,9 @@ func CopyWorksheet(ctx context.Context, worksheetID, courseID int, code string) 
 		}
 		rows := make([]insertRow, len(items))
 		for i, item := range items {
-			item.Config = remapJSON(item.Config, mediaMap, passageMap)
+			item.Config = remapJSON(item.Config, libs)
 			if item.PassageID != nil {
-				if next, ok := passageMap[*item.PassageID]; ok {
+				if next, ok := libs.passages[*item.PassageID]; ok {
 					item.PassageID = &next
 				} else if courseID != source.CourseID {
 					item.PassageID = nil
@@ -299,7 +291,7 @@ func CopyCourseSet(ctx context.Context, sourceCourseID, destCourseID int) ([]Wor
 	}
 	var out []Worksheet
 	err := models.WithTransaction(ctx, func(txCtx context.Context) error {
-		mediaMap, passageMap, err := copyLibraries(txCtx, sourceCourseID, destCourseID)
+		libs, err := copyLibraries(txCtx, sourceCourseID, destCourseID)
 		if err != nil {
 			return err
 		}
@@ -329,9 +321,9 @@ func CopyCourseSet(ctx context.Context, sourceCourseID, destCourseID int) ([]Wor
 			if err != nil {
 				return err
 			}
-			item.Config = remapJSON(item.Config, mediaMap, passageMap)
+			item.Config = remapJSON(item.Config, libs)
 			if item.PassageID != nil {
-				if next, ok := passageMap[*item.PassageID]; ok {
+				if next, ok := libs.passages[*item.PassageID]; ok {
 					item.PassageID = &next
 				} else {
 					item.PassageID = nil
@@ -362,16 +354,21 @@ func CopyCourseSet(ctx context.Context, sourceCourseID, destCourseID int) ([]Wor
 	return out, nil
 }
 
-func copyLibraries(ctx context.Context, source, dest int) (map[int]int, map[int]int, error) {
+// libraryMap maps a source course's library ids to the copied rows' ids.
+type libraryMap struct {
+	media, passages, charts map[int]int
+}
+
+func copyLibraries(ctx context.Context, source, dest int) (libraryMap, error) {
 	mediaBefore, err := ListMedia(ctx, source)
 	if err != nil {
-		return nil, nil, err
+		return libraryMap{}, err
 	}
 	mediaAfter, err := queries.CopyCourseMedia(ctx, db.CopyCourseMediaParams{
 		DestCourseID: int32(dest), SourceCourseID: int32(source),
 	})
 	if err != nil {
-		return nil, nil, writeErr(err)
+		return libraryMap{}, writeErr(err)
 	}
 	mediaMap := map[int]int{}
 	newMedia := map[string]int{}
@@ -385,13 +382,13 @@ func copyLibraries(ctx context.Context, source, dest int) (map[int]int, map[int]
 	}
 	passagesBefore, err := ListPassages(ctx, source)
 	if err != nil {
-		return nil, nil, err
+		return libraryMap{}, err
 	}
 	passagesAfter, err := queries.CopyCoursePassages(ctx, db.CopyCoursePassagesParams{
 		DestCourseID: int32(dest), SourceCourseID: int32(source),
 	})
 	if err != nil {
-		return nil, nil, writeErr(err)
+		return libraryMap{}, writeErr(err)
 	}
 	passageMap := map[int]int{}
 	newPassage := map[string]int{}
@@ -403,22 +400,37 @@ func copyLibraries(ctx context.Context, source, dest int) (map[int]int, map[int]
 			passageMap[row.ID] = id
 		}
 	}
-	if _, err := queries.CopyCourseCharts(ctx, db.CopyCourseChartsParams{
+	chartsBefore, err := ListCharts(ctx, source)
+	if err != nil {
+		return libraryMap{}, err
+	}
+	chartsAfter, err := queries.CopyCourseCharts(ctx, db.CopyCourseChartsParams{
 		DestCourseID: int32(dest), SourceCourseID: int32(source),
-	}); err != nil {
-		return nil, nil, writeErr(err)
+	})
+	if err != nil {
+		return libraryMap{}, writeErr(err)
+	}
+	chartMap := map[int]int{}
+	newChart := map[string]int{}
+	for _, row := range chartsAfter {
+		newChart[row.ChartKey] = int(row.ChartID)
+	}
+	for _, chart := range chartsBefore {
+		if id, ok := newChart[chart.Key]; ok {
+			chartMap[chart.ID] = id
+		}
 	}
 	if _, err := queries.CopyCourseTemplates(ctx, db.CopyCourseTemplatesParams{
 		DestCourseID: int32(dest), SourceCourseID: int32(source),
 	}); err != nil {
-		return nil, nil, writeErr(err)
+		return libraryMap{}, writeErr(err)
 	}
 	if err := queries.CopyCourseLegend(ctx, db.CopyCourseLegendParams{
 		DestCourseID: int32(dest), SourceCourseID: int32(source),
 	}); err != nil {
-		return nil, nil, writeErr(err)
+		return libraryMap{}, writeErr(err)
 	}
-	return mediaMap, passageMap, nil
+	return libraryMap{media: mediaMap, passages: passageMap, charts: chartMap}, nil
 }
 
 func itemFromCourseRow(row db.ListCourseWorksheetItemsRow) (Item, error) {
@@ -438,19 +450,22 @@ func itemFromCourseRow(row db.ListCourseWorksheetItemsRow) (Item, error) {
 		Points:        points,
 		Grading:       row.Grading,
 		PassageID:     intPtr(row.PassageID),
+		GradedMarks:   row.GradedMarks,
 		ReviewFlags:   append([]string{}, row.ReviewFlags...),
 	}, nil
 }
 
-func remapJSON(raw json.RawMessage, media, passages map[int]int) json.RawMessage {
-	if len(media) == 0 && len(passages) == 0 || len(raw) == 0 {
+// remapJSON points media, passage, and chart ids in an item document at the
+// copied library rows.
+func remapJSON(raw json.RawMessage, libs libraryMap) json.RawMessage {
+	if len(libs.media) == 0 && len(libs.passages) == 0 && len(libs.charts) == 0 || len(raw) == 0 {
 		return raw
 	}
 	var value any
 	if json.Unmarshal(raw, &value) != nil {
 		return raw
 	}
-	remapValue(value, media, passages)
+	remapValue(value, libs)
 	out, err := json.Marshal(value)
 	if err != nil {
 		return raw
@@ -458,33 +473,31 @@ func remapJSON(raw json.RawMessage, media, passages map[int]int) json.RawMessage
 	return out
 }
 
-func remapValue(value any, media, passages map[int]int) {
+func remapValue(value any, libs libraryMap) {
 	switch typed := value.(type) {
 	case map[string]any:
 		for key, child := range typed {
 			if id, ok := asInt(child); ok {
+				var ids map[int]int
 				switch {
-				case key == "media_id" || hasSuffix(key, "_media_id"):
-					if next, ok := media[id]; ok {
-						typed[key] = next
-					}
+				case key == "media_id" || strings.HasSuffix(key, "_media_id"):
+					ids = libs.media
 				case key == "passage_id":
-					if next, ok := passages[id]; ok {
-						typed[key] = next
-					}
+					ids = libs.passages
+				case key == "chart_id":
+					ids = libs.charts
+				}
+				if next, ok := ids[id]; ok {
+					typed[key] = next
 				}
 			}
-			remapValue(child, media, passages)
+			remapValue(child, libs)
 		}
 	case []any:
 		for _, child := range typed {
-			remapValue(child, media, passages)
+			remapValue(child, libs)
 		}
 	}
-}
-
-func hasSuffix(text, suffix string) bool {
-	return len(text) >= len(suffix) && text[len(text)-len(suffix):] == suffix
 }
 
 // TemplateVars are the weekly placeholders.
@@ -516,15 +529,47 @@ func ApplyWorksheetTemplate(ctx context.Context, courseID int, name, code, title
 		value := 20.0
 		points = &value
 	}
-	sheet, err := CreateWorksheet(ctx, Worksheet{
-		CourseID: courseID, Code: code, Week: week, Part: part, Title: title,
-		LanguageCode: LangHebrew, ExpectedPoints: points, Status: StatusDraft,
-		Settings: json.RawMessage(`{"feedback":"per_item","checks_per_item":1,"graded_marks":[]}`),
+	// Parse before creating anything, so a bad template leaves no empty
+	// draft holding the code.
+	if _, err := ParseQuickEntry(text); err != nil {
+		return EditorDoc{}, err
+	}
+	lang, err := courseLanguage(ctx, courseID)
+	if err != nil {
+		return EditorDoc{}, err
+	}
+	var doc EditorDoc
+	err = models.WithTransaction(ctx, func(txCtx context.Context) error {
+		sheet, err := CreateWorksheet(txCtx, Worksheet{
+			CourseID: courseID, Code: code, Week: week, Part: part, Title: title,
+			LanguageCode: lang, ExpectedPoints: points, Status: StatusDraft,
+			Settings: DefaultSettings(),
+		})
+		if err != nil {
+			return err
+		}
+		doc, err = CommitQuickEntry(txCtx, sheet.ID, courseID, sheet.Version, text, "")
+		return err
 	})
 	if err != nil {
-		return EditorDoc{}, writeErr(err)
+		return EditorDoc{}, err
 	}
-	return CommitQuickEntry(ctx, sheet.ID, courseID, sheet.Version, text, "")
+	return doc, nil
+}
+
+// courseLanguage is the language of the course's existing worksheets, and
+// Hebrew for a course that has none yet.
+func courseLanguage(ctx context.Context, courseID int) (string, error) {
+	sheets, err := ListWorksheets(ctx, courseID)
+	if err != nil {
+		return "", err
+	}
+	for _, sheet := range sheets {
+		if sheet.LanguageCode != "" {
+			return sheet.LanguageCode, nil
+		}
+	}
+	return LangHebrew, nil
 }
 
 func templateBody(ctx context.Context, courseID int, name string) (string, error) {

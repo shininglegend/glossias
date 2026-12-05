@@ -79,14 +79,16 @@ func submitted(score *Score) bool {
 }
 
 // releasedKey reports whether a student may see an item's key: after the
-// worksheet is submitted, or once a check settled the answer. A wrong or
-// partly right answer with checks left keeps its key hidden, so the student
-// cannot read the key and then retry.
+// worksheet is submitted, once the answer is correct, or once its checks are
+// used up. A wrong, partly right, or still-pending answer with checks left
+// keeps its key hidden: a pending answer can still come back incorrect from
+// the AI or the teacher and reopen, and the student must not have read the
+// key before retrying.
 func releasedKey(r Response, maxChecks int) bool {
 	switch r.State {
-	case StateCorrect, StatePendingAI, StatePendingTeacher:
+	case StateCorrect:
 		return true
-	case StateIncorrect, StatePartial:
+	case StateIncorrect, StatePartial, StatePendingAI, StatePendingTeacher:
 		return r.ChecksUsed >= maxChecks
 	default:
 		return false

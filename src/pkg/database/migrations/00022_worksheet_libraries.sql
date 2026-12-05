@@ -39,7 +39,10 @@ ALTER TABLE worksheet_passages
     DROP COLUMN IF EXISTS show_vowels,
     DROP COLUMN IF EXISTS numbering;
 
+-- NOT VALID: library placeholders (no url, story, or file) created since
+-- 00022 would fail the strict check. Existing rows are left as they are; new
+-- and updated rows must have a source again.
 ALTER TABLE worksheet_media
     ADD CONSTRAINT worksheet_media_has_source CHECK (
         url IS NOT NULL OR story_id IS NOT NULL OR (bucket IS NOT NULL AND file_path IS NOT NULL)
-    );
+    ) NOT VALID;

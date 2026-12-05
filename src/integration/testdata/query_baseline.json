@@ -43,6 +43,14 @@
     "queries": 7,
     "status": 201
   },
+  "admin-write/worksheet-item-delete/cross-worksheet/cold": {
+    "queries": 3,
+    "status": 404
+  },
+  "admin-write/worksheet-item-delete/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
   "admin-write/worksheet-quick-entry/super-admin/cold": {
     "queries": 11,
     "status": 200
@@ -309,6 +317,94 @@
   },
   "admin/translations/course-admin/warm": {
     "queries": 5,
+    "status": 200
+  },
+  "admin/worksheet-charts/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-charts/course-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-charts/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-charts/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-editor/course-admin/cold": {
+    "queries": 8,
+    "status": 200
+  },
+  "admin/worksheet-editor/course-admin/warm": {
+    "queries": 8,
+    "status": 200
+  },
+  "admin/worksheet-editor/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin/worksheet-editor/other-admin/warm": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin/worksheet-editor/student-denied/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-editor/student-denied/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-library/course-admin/cold": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/worksheet-library/course-admin/warm": {
+    "queries": 7,
+    "status": 200
+  },
+  "admin/worksheet-library/other-admin/cold": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-library/other-admin/warm": {
+    "queries": 2,
+    "status": 403
+  },
+  "admin/worksheet-list/course-admin/cold": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-list/course-admin/warm": {
+    "queries": 3,
+    "status": 200
+  },
+  "admin/worksheet-review/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin/worksheet-review/course-admin/warm": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin/worksheet-review/other-admin/cold": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin/worksheet-review/other-admin/warm": {
+    "queries": 3,
+    "status": 403
+  },
+  "admin/worksheet-revisions/course-admin/cold": {
+    "queries": 4,
+    "status": 200
+  },
+  "admin/worksheet-revisions/course-admin/warm": {
+    "queries": 4,
     "status": 200
   },
   "list/by-course/paid/cold": {

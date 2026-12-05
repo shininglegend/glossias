@@ -1,18 +1,10 @@
 // Student worksheet API shapes from W4 (src/pkg/worksheets).
 // Config objects stay as the registry JSON; item renderers narrow them.
 
-export type WorksheetItemType =
-  | "instruction"
-  | "task"
-  | "duration"
-  | "response"
-  | "cloze"
-  | "choice"
-  | "match"
-  | "grid"
-  | "select"
-  | "print"
-  | "group";
+import type { PartResult } from "~/lib/worksheets/grading/graders";
+import type { WorksheetItemType } from "./worksheets.generated";
+
+export type { PartResult, WorksheetItemType };
 
 export type FeedbackMode = "per_item" | "on_submit";
 
@@ -85,10 +77,11 @@ export interface StudentItem {
   passageId?: number;
 }
 
+/** One passage line, as worksheets.PassageLine sends it. */
 export interface PassageLine {
-  label?: string;
-  text?: string;
-  tokens?: string[];
+  label: string;
+  text: string;
+  tokens: string[];
 }
 
 export interface StudentPassage {
@@ -155,14 +148,6 @@ export interface StudentSheet {
   settings: WorksheetSettings;
   window: WorksheetWindow;
   score?: WorksheetScore;
-}
-
-export interface PartResult {
-  key: string;
-  correct: boolean;
-  final_form_slip?: boolean;
-  mark_slips?: string[];
-  bad_format?: boolean;
 }
 
 export interface ItemOutcome {

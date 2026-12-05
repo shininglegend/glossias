@@ -82,6 +82,7 @@ type Querier interface {
 	CreateGrammarPoint(ctx context.Context, arg CreateGrammarPointParams) (GrammarPoint, error)
 	// Parents and their one level of children in one round trip. parent_client_id
 	// is empty for a top-level item. Positions are unique among siblings.
+	// graded_marks '-' means no per-item override (NULL).
 	CreateImportedWorksheetItems(ctx context.Context, arg CreateImportedWorksheetItemsParams) ([]CreateImportedWorksheetItemsRow, error)
 	CreateProduceSubmission(ctx context.Context, arg CreateProduceSubmissionParams) (ProduceSubmission, error)
 	CreateStory(ctx context.Context, arg CreateStoryParams) (CreateStoryRow, error)
@@ -174,6 +175,7 @@ type Querier interface {
 	DeleteVocabularyItems(ctx context.Context, arg DeleteVocabularyItemsParams) error
 	DeleteWorksheet(ctx context.Context, worksheetID int32) error
 	DeleteWorksheetAIVerdictsByItem(ctx context.Context, itemID int32) error
+	DeleteWorksheetAIVerdictsByItems(ctx context.Context, itemIds []int32) error
 	DeleteWorksheetChart(ctx context.Context, chartID int32) error
 	DeleteWorksheetLegend(ctx context.Context, legendID int32) error
 	DeleteWorksheetMedia(ctx context.Context, mediaID int32) error
@@ -233,6 +235,10 @@ type Querier interface {
 	GetCourseStoriesWithTitles(ctx context.Context, arg GetCourseStoriesWithTitlesParams) ([]GetCourseStoriesWithTitlesRow, error)
 	GetCoursesForUser(ctx context.Context, userID string) ([]GetCoursesForUserRow, error)
 	GetCoursesForUserByStatus(ctx context.Context, arg GetCoursesForUserByStatusParams) ([]GetCoursesForUserByStatusRow, error)
+	// Gradebook (W8) -----------------------------------------------------------
+	// A user's name and email, only when they belong to the course (enrolled in
+	// it or one of its sections, at any status) or have work on the worksheet.
+	GetGradebookCellStudent(ctx context.Context, arg GetGradebookCellStudentParams) (GetGradebookCellStudentRow, error)
 	GetGrammarItems(ctx context.Context, arg GetGrammarItemsParams) ([]GrammarItem, error)
 	GetGrammarPoint(ctx context.Context, grammarPointID int32) (GrammarPoint, error)
 	GetGrammarPointByName(ctx context.Context, arg GetGrammarPointByNameParams) (GrammarPoint, error)
@@ -460,15 +466,19 @@ type Querier interface {
 	// Includes soft-deleted items. The gradebook keeps them once students have answered.
 	ListGradebookItems(ctx context.Context, worksheetID int32) ([]ListGradebookItemsRow, error)
 	ListGradebookResponses(ctx context.Context, arg ListGradebookResponsesParams) ([]ListGradebookResponsesRow, error)
-	// Gradebook (W8) -----------------------------------------------------------
 	// Active students for the gradebook roster. course_ids is the parent course,
 	// one section, or both. unassigned_only drops anyone also enrolled in section_ids.
 	ListGradebookStudents(ctx context.Context, arg ListGradebookStudentsParams) ([]ListGradebookStudentsRow, error)
 	ListGradebookWorksheets(ctx context.Context, courseID int32) ([]ListGradebookWorksheetsRow, error)
 	ListGrammarPoints(ctx context.Context) ([]GrammarPoint, error)
+	ListItemsWithResponses(ctx context.Context, itemIds []int32) ([]int32, error)
 	ListLatestEntitlementsForCourseUsers(ctx context.Context, arg ListLatestEntitlementsForCourseUsersParams) ([]ListLatestEntitlementsForCourseUsersRow, error)
+	// Live items in the course whose config points at this chart by key or id.
+	ListLiveItemsByChart(ctx context.Context, arg ListLiveItemsByChartParams) ([]WorksheetItem, error)
 	// One read of the class queue: pending answers grouped later by item, with
 	// the question and key the teacher needs in order to grade them.
+	// An answer still pending_ai after ten minutes is shown too: its job was
+	// lost (redeploy, store failure) or no AI service is installed.
 	ListPendingTeacherQueue(ctx context.Context, worksheetID int32) ([]ListPendingTeacherQueueRow, error)
 	ListPendingTeacherResponsesByItem(ctx context.Context, itemID int32) ([]WorksheetResponse, error)
 	ListPendingTeacherResponsesByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetResponse, error)
@@ -485,6 +495,8 @@ type Querier interface {
 	ListUsers(ctx context.Context) ([]ListUsersRow, error)
 	ListWorksheetChartCells(ctx context.Context, arg ListWorksheetChartCellsParams) ([]WorksheetChartCell, error)
 	ListWorksheetChartCellsForCharts(ctx context.Context, arg ListWorksheetChartCellsForChartsParams) ([]WorksheetChartCell, error)
+	// Ids and keys only, for checking that items' chart_refs resolve.
+	ListWorksheetChartRefs(ctx context.Context, courseID int32) ([]ListWorksheetChartRefsRow, error)
 	ListWorksheetChartsByCourse(ctx context.Context, courseID int32) ([]WorksheetChart, error)
 	ListWorksheetChartsForGrading(ctx context.Context, arg ListWorksheetChartsForGradingParams) ([]WorksheetChart, error)
 	ListWorksheetChartsForStudent(ctx context.Context, courseID int32) ([]ListWorksheetChartsForStudentRow, error)
@@ -508,6 +520,7 @@ type Querier interface {
 	ListWorksheetResponsesForUser(ctx context.Context, arg ListWorksheetResponsesForUserParams) ([]WorksheetResponse, error)
 	ListWorksheetResponsesForUsers(ctx context.Context, arg ListWorksheetResponsesForUsersParams) ([]WorksheetResponse, error)
 	ListWorksheetRevisions(ctx context.Context, arg ListWorksheetRevisionsParams) ([]WorksheetRevision, error)
+	ListWorksheetScoreUsers(ctx context.Context, worksheetID int32) ([]string, error)
 	ListWorksheetScoresByCourse(ctx context.Context, courseID int32) ([]ListWorksheetScoresByCourseRow, error)
 	ListWorksheetScoresByWorksheet(ctx context.Context, worksheetID int32) ([]WorksheetScore, error)
 	ListWorksheetScoresForUserInCourse(ctx context.Context, arg ListWorksheetScoresForUserInCourseParams) ([]WorksheetScore, error)
@@ -543,6 +556,11 @@ type Querier interface {
 	// Whole-story reset in one round trip: clears every answer/submission table.
 	// Time rows are deleted separately by DeleteUserStoryTimeTracking.
 	ResetUserStoryAnswers(ctx context.Context, arg ResetUserStoryAnswersParams) (ResetUserStoryAnswersRow, error)
+	// Writes a revision's items back in one statement, undeleting any that were
+	// deleted. Callers move the live rows out of the way first so the final
+	// positions cannot collide. 0 means no parent/passage; '' means no key and
+	// '-' means no graded-marks override.
+	RestoreWorksheetItems(ctx context.Context, arg RestoreWorksheetItemsParams) (int64, error)
 	SaveGrammarIncorrectAnswer(ctx context.Context, arg SaveGrammarIncorrectAnswerParams) error
 	// Score management queries
 	SaveGrammarScore(ctx context.Context, arg SaveGrammarScoreParams) error
@@ -566,9 +584,14 @@ type Querier interface {
 	SetWorksheetStory(ctx context.Context, arg SetWorksheetStoryParams) (SetWorksheetStoryRow, error)
 	SettleStoryAttemptsAfter(ctx context.Context, arg SettleStoryAttemptsAfterParams) error
 	// Applies an AI outcome only while the answer is still waiting on the AI
-	// tier. Zero rows means the student reopened the item; the caller leaves it.
+	// tier on the same answer the job graded. Zero rows means the student
+	// reopened the item or a teacher settled it; the caller leaves it.
 	SettleWorksheetAIResponse(ctx context.Context, arg SettleWorksheetAIResponseParams) (int64, error)
-	SoftDeleteWorksheetItem(ctx context.Context, itemID int32) (int64, error)
+	// Scoped to the worksheet the caller authorized, so an item id from another
+	// worksheet matches nothing.
+	SoftDeleteWorksheetItem(ctx context.Context, arg SoftDeleteWorksheetItemParams) (int64, error)
+	// Hides exactly these rows, not their children (restore decides each row).
+	SoftDeleteWorksheetItemsByID(ctx context.Context, arg SoftDeleteWorksheetItemsByIDParams) error
 	// StartProduceAttempt records when the student began a segment. A second call
 	// for the same segment is a no-op update so the original start is returned:
 	// the countdown cannot be reset by reloading.
@@ -578,7 +601,6 @@ type Querier interface {
 	// TouchStoryRevision bumps last_revision; zero rows means no such story.
 	TouchStoryRevision(ctx context.Context, storyID int32) (int64, error)
 	TranslationRequestCompleted(ctx context.Context, arg TranslationRequestCompletedParams) (bool, error)
-	UndeleteWorksheetItem(ctx context.Context, arg UndeleteWorksheetItemParams) error
 	UnlinkStoryFromCourse(ctx context.Context, arg UnlinkStoryFromCourseParams) error
 	UpdateAnonymousTimeEntry(ctx context.Context, arg UpdateAnonymousTimeEntryParams) (AnonymousTimeTracking, error)
 	UpdateAudioFile(ctx context.Context, arg UpdateAudioFileParams) (LineAudioFile, error)
@@ -605,6 +627,7 @@ type Querier interface {
 	UpdateWorksheetMedia(ctx context.Context, arg UpdateWorksheetMediaParams) (WorksheetMedium, error)
 	UpdateWorksheetPassage(ctx context.Context, arg UpdateWorksheetPassageParams) (WorksheetPassage, error)
 	UpdateWorksheetTemplate(ctx context.Context, arg UpdateWorksheetTemplateParams) (WorksheetTemplate, error)
+	// Never overwrite a chart students have already filled in.
 	UpsertImportedWorksheetCharts(ctx context.Context, arg UpsertImportedWorksheetChartsParams) ([]UpsertImportedWorksheetChartsRow, error)
 	// Create empty library rows for names the importer found. An existing row
 	// keeps its file and link; the professor already filled it.
@@ -633,6 +656,9 @@ type Querier interface {
 	UpsertWorksheetScores(ctx context.Context, arg UpsertWorksheetScoresParams) error
 	UpsertWorksheetSectionDates(ctx context.Context, arg UpsertWorksheetSectionDatesParams) (WorksheetSectionDate, error)
 	WorksheetHasAnswers(ctx context.Context, worksheetID int32) (pgtype.Bool, error)
+	// Whether another library row (any course) still points at this storage
+	// object; a course copy shares objects with its source.
+	WorksheetMediaObjectShared(ctx context.Context, arg WorksheetMediaObjectSharedParams) (bool, error)
 	WorksheetStoryInCourse(ctx context.Context, arg WorksheetStoryInCourseParams) (bool, error)
 }
 

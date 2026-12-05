@@ -23,6 +23,7 @@ import {
   insertMenu,
   moveItem,
   pointTotal,
+  worksheetLanguages,
   type EditorCommand,
   type EditorItem,
   type EditorSheet,
@@ -30,8 +31,9 @@ import {
 import {
   EditorRequestError,
   useWorksheetEditorApi,
-  type EditorDoc,
 } from "~/services/worksheetEditorApi";
+import { useUnsavedChangesGuard } from "~/hooks/useUnsavedChangesGuard";
+import { useEditorDoc } from "./useEditorDoc";
 import { attachMedia } from "~/lib/worksheets/mediaTools";
 import { useWorksheetLibraryApi } from "~/services/worksheetLibraryApi";
 import { ItemBody } from "../ItemBody";
@@ -46,7 +48,20 @@ type Pane = "outline" | "canvas" | "inspector";
 export default function EditorShell({ worksheetId }: { worksheetId: number }) {
   const api = useWorksheetEditorApi();
   const library = useWorksheetLibraryApi();
-  const [doc, setDoc] = React.useState<EditorDoc | null>(null);
+  const editor = useEditorDoc(api, worksheetId);
+  const {
+    doc,
+    status,
+    conflict,
+    error,
+    setError,
+    commit,
+    adopt,
+    patchSheet,
+    patchItem: patchItemContent,
+    reportError,
+    run,
+  } = editor;
   const [selected, setSelected] = React.useState<number | null>(null);
   const [mode, setMode] = React.useState<Mode>("edit");
   const [pane, setPane] = React.useState<Pane>("canvas");
@@ -56,176 +71,94 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
   const [revisions, setRevisions] = React.useState<
     { id: number; reason: string; savedBy?: string; savedAt: string }[]
   >([]);
-  const [status, setStatus] = React.useState("saved");
-  const [conflict, setConflict] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const undo = React.useRef<EditorDoc[]>([]);
-  const dirty = React.useRef<"sheet" | "item" | null>(null);
-  const timer = React.useRef<number>(0);
-  const docRef = React.useRef(doc);
-  const selectedRef = React.useRef(selected);
-  docRef.current = doc;
-  selectedRef.current = selected;
-
-  const load = React.useCallback(async () => {
-    const next = await api.load(worksheetId);
-    setDoc(next);
-    setConflict(null);
-    dirty.current = null;
-    setStatus("saved");
-  }, [api, worksheetId]);
-
-  React.useEffect(() => {
-    load().catch((err: unknown) => setError(message(err)));
-  }, [load]);
-
-  function remember() {
-    const current = docRef.current;
-    if (!current) return;
-    undo.current = [...undo.current.slice(-29), structuredClone(current)];
-  }
-
-  function schedule(kind: "sheet" | "item") {
-    dirty.current = kind;
-    setStatus("saving");
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      void flush();
-    }, 700);
-  }
-
-  async function flush() {
-    const current = docRef.current;
-    if (!current || !dirty.current) return;
-    const kind = dirty.current;
-    const itemId = selectedRef.current;
-    try {
-      if (kind === "sheet") {
-        const saved = await api.saveSheet(current.worksheet);
-        setDoc(
-          (docNow) =>
-            docNow && {
-              ...docNow,
-              worksheet: {
-                ...docNow.worksheet,
-                ...saved,
-                settings: saved.settings ?? docNow.worksheet.settings,
-              },
-            },
-        );
-      } else if (itemId != null) {
-        const item = current.items.find((row) => row.id === itemId);
-        if (!item) return;
-        const saved = await api.saveItem(
-          current.worksheet.id,
-          current.worksheet.version,
-          item,
-        );
-        setDoc(
-          (docNow) =>
-            docNow && {
-              ...docNow,
-              worksheet: {
-                ...docNow.worksheet,
-                version: docNow.worksheet.version + 1,
-              },
-              items: docNow.items.map((row) =>
-                row.id === saved.id ? { ...row, ...saved } : row,
-              ),
-            },
-        );
-      }
-      dirty.current = null;
-      setStatus("saved");
-    } catch (err) {
-      if (err instanceof EditorRequestError && err.status === 409) {
-        setConflict(err.conflict?.title || "Someone else saved this worksheet");
-        setStatus("conflict");
-        return;
-      }
-      setStatus("error");
-      setError(message(err));
-    }
-  }
-
-  function patchSheet(patch: Partial<EditorSheet>) {
-    remember();
-    setDoc(
-      (current) =>
-        current && {
-          ...current,
-          worksheet: { ...current.worksheet, ...patch },
-        },
-    );
-    schedule("sheet");
-  }
+  useUnsavedChangesGuard(editor.unsaved);
 
   function patchItem(id: number, patch: Partial<EditorItem>) {
-    remember();
-    setDoc(
-      (current) =>
-        current && {
-          ...current,
-          items: current.items.map((row) =>
-            row.id === id ? { ...row, ...patch } : row,
-          ),
-        },
-    );
+    patchItemContent(id, patch);
     setSelected(id);
-    schedule("item");
+  }
+
+  /** Insert an item after pending saves land; returns the new item. */
+  async function insertItem(type: string): Promise<EditorItem | null> {
+    setMenu(false);
+    try {
+      const item = await run(async (current) => {
+        const parent = current.items.find((row) => row.id === selected);
+        const parentId =
+          parent?.type === "group" ? parent.id : parent?.parentId;
+        const created = await api.insert(
+          current.worksheet.id,
+          current.worksheet.version,
+          type,
+          parentId,
+        );
+        commit((now) => ({
+          ...now,
+          worksheet: { ...now.worksheet, version: now.worksheet.version + 1 },
+          items: [...now.items, created],
+        }));
+        return created;
+      });
+      setSelected(item.id);
+      return item;
+    } catch (err) {
+      reportError(err);
+      return null;
+    }
   }
 
   async function insert(type: string) {
-    if (!doc) return;
-    setMenu(false);
-    const parent = doc.items.find((row) => row.id === selected);
-    const parentId = parent?.type === "group" ? parent.id : parent?.parentId;
-    try {
-      const item = await api.insert(
-        doc.worksheet.id,
-        doc.worksheet.version,
-        type,
-        parentId,
-      );
-      setDoc(
-        (current) =>
-          current && {
-            ...current,
-            worksheet: {
-              ...current.worksheet,
-              version: current.worksheet.version + 1,
-            },
-            items: [...current.items, item],
-          },
-      );
-      setSelected(item.id);
-      setStatus("saved");
-    } catch (err) {
-      setError(message(err));
-    }
+    await insertItem(type);
+  }
+
+  /** Ctrl+D: a new item carrying the selected item's content. */
+  async function duplicate(source: EditorItem) {
+    const copy = await insertItem(source.type);
+    if (!copy) return;
+    commit((now) => ({
+      ...now,
+      items: now.items.map((row) =>
+        row.id === copy.id
+          ? {
+              ...row,
+              config: structuredClone(source.config),
+              answerKey: source.answerKey
+                ? structuredClone(source.answerKey)
+                : source.answerKey,
+              points: source.points,
+              grading: source.grading,
+              gradedMarks: source.gradedMarks,
+              passageId: source.passageId,
+            }
+          : row,
+      ),
+    }));
+    editor.markItemDirty(copy.id);
   }
 
   async function reorder(parentId: number | null, itemIds: number[]) {
-    if (!doc) return;
-    const version = await api.reorder(
-      doc.worksheet.id,
-      doc.worksheet.version,
-      parentId,
-      itemIds,
-    );
-    setDoc((current) => {
-      if (!current) return current;
-      const rank = new Map(itemIds.map((id, index) => [id, index + 1]));
-      return {
-        ...current,
-        worksheet: { ...current.worksheet, version: version.version },
-        items: current.items.map((row) =>
-          rank.has(row.id)
-            ? { ...row, position: rank.get(row.id) ?? row.position }
-            : row,
-        ),
-      };
-    });
+    try {
+      await run(async (current) => {
+        const version = await api.reorder(
+          current.worksheet.id,
+          current.worksheet.version,
+          parentId,
+          itemIds,
+        );
+        const rank = new Map(itemIds.map((id, index) => [id, index + 1]));
+        commit((now) => ({
+          ...now,
+          worksheet: { ...now.worksheet, version: version.version },
+          items: now.items.map((row) =>
+            rank.has(row.id)
+              ? { ...row, position: rank.get(row.id) ?? row.position }
+              : row,
+          ),
+        }));
+      });
+    } catch (err) {
+      reportError(err);
+    }
   }
 
   async function onCommand(command: EditorCommand) {
@@ -237,15 +170,9 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     }
     if (command === "duplicate" && selected != null) {
       const item = doc.items.find((row) => row.id === selected);
-      if (item) await insert(item.type);
+      if (item) await duplicate(item);
     }
-    if (command === "undo") {
-      const previous = undo.current.pop();
-      if (previous) {
-        setDoc(previous);
-        schedule("sheet");
-      }
-    }
+    if (command === "undo") editor.undo();
     if ((command === "up" || command === "down") && selected != null) {
       const item = doc.items.find((row) => row.id === selected);
       if (!item) return;
@@ -359,16 +286,20 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
       </div>
       {conflict && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
-          <span>{conflict} changed this worksheet.</span>
+          <span>{conflict}</span>
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => void load()}
+            onClick={() => void editor.load().catch(reportError)}
           >
             Reload
           </Button>
-          <Button type="button" size="sm" onClick={() => void keepMine()}>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void editor.keepMine()}
+          >
             Keep mine
           </Button>
         </div>
@@ -468,7 +399,11 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
                 onDelete={() => void remove(selectedItem.id)}
               />
             ) : (
-              <SheetInspector sheet={doc.worksheet} onChange={patchSheet} />
+              <SheetInspector
+                sheet={doc.worksheet}
+                started={doc.started}
+                onChange={patchSheet}
+              />
             ))}
           <ChecklistView errors={live.errors} warnings={live.warnings} />
         </section>
@@ -477,13 +412,14 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
         <QuickEntryDialog
           onClose={() => setQuick(false)}
           onConfirm={async (text) => {
-            const next = await api.quickEntry(
-              doc.worksheet.id,
-              doc.worksheet.version,
-              text,
+            const next = await run((current) =>
+              api.quickEntry(
+                current.worksheet.id,
+                current.worksheet.version,
+                text,
+              ),
             );
-            setDoc(next);
-            setStatus("saved");
+            adopt(next);
           }}
         />
       )}
@@ -507,20 +443,24 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
                 {entry.label}
               </Button>
             ))}
-            <p className="px-3 pt-2 text-xs font-medium text-slate-500">
-              Hebrew starters
-            </p>
-            {starterLines.map((starter) => (
-              <Button
-                key={starter.label}
-                type="button"
-                variant="ghost"
-                className="w-full justify-start"
-                onClick={() => void pasteStarter(starter.text)}
-              >
-                {starter.label}
-              </Button>
-            ))}
+            {doc.worksheet.languageCode === "he" && (
+              <p className="px-3 pt-2 text-xs font-medium text-slate-500">
+                Hebrew starters
+              </p>
+            )}
+            {(doc.worksheet.languageCode === "he" ? starterLines : []).map(
+              (starter) => (
+                <Button
+                  key={starter.label}
+                  type="button"
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => void pasteStarter(starter.text)}
+                >
+                  {starter.label}
+                </Button>
+              ),
+            )}
           </div>
         </div>
       )}
@@ -564,31 +504,36 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
 
   async function openHistory() {
     if (!doc) return;
-    const page = await api.revisions(doc.worksheet.id);
-    setRevisions(page.revisions);
-    setHistory(true);
+    try {
+      const page = await api.revisions(doc.worksheet.id);
+      setRevisions(page.revisions);
+      setHistory(true);
+    } catch (err) {
+      reportError(err);
+    }
   }
 
   async function restore(id: number) {
-    if (!doc) return;
-    const next = await api.restore(doc.worksheet.id, id, doc.worksheet.version);
-    setDoc(next);
-    setHistory(false);
+    try {
+      const next = await run((current) =>
+        api.restore(current.worksheet.id, id, current.worksheet.version),
+      );
+      adopt(next);
+      setHistory(false);
+    } catch (err) {
+      reportError(err);
+    }
   }
 
   async function pasteStarter(text: string) {
-    if (!doc) return;
     setMenu(false);
     try {
-      const next = await api.quickEntry(
-        doc.worksheet.id,
-        doc.worksheet.version,
-        text,
+      const next = await run((current) =>
+        api.quickEntry(current.worksheet.id, current.worksheet.version, text),
       );
-      setDoc(next);
-      setStatus("saved");
+      adopt(next);
     } catch (err) {
-      setError(message(err));
+      reportError(err);
     }
   }
 
@@ -597,14 +542,16 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     const code = window.prompt("Code for the copy");
     if (!code?.trim()) return;
     try {
-      const copied = await api.copySheet(
-        doc.worksheet.id,
-        code.trim(),
-        doc.worksheet.courseId,
+      const copied = await run((current) =>
+        api.copySheet(
+          current.worksheet.id,
+          code.trim(),
+          current.worksheet.courseId,
+        ),
       );
       window.location.assign(`/admin/worksheets/${copied.id}`);
     } catch (err) {
-      setError(message(err));
+      reportError(err);
     }
   }
 
@@ -620,24 +567,24 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
         config: item.config,
         answerKey: item.answerKey ?? null,
       });
-      setStatus("saved");
     } catch (err) {
-      setError(message(err));
+      reportError(err);
     }
   }
 
   async function publish() {
-    if (!doc) return;
     try {
-      const next = await api.publish(doc.worksheet.id, doc.worksheet.version);
-      setDoc(next);
+      const next = await run((current) =>
+        api.publish(current.worksheet.id, current.worksheet.version),
+      );
+      adopt(next);
       setError(null);
     } catch (err) {
-      setError(
-        err instanceof EditorRequestError && err.checklist
-          ? err.checklist.errors.map((issue) => issue.message).join("; ")
-          : message(err),
-      );
+      if (err instanceof EditorRequestError && err.checklist) {
+        setError(err.checklist.errors.map((issue) => issue.message).join("; "));
+        return;
+      }
+      reportError(err);
     }
   }
 
@@ -646,8 +593,10 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
     setSelected(item.id);
     try {
       const saved = await library.uploadFile(doc.worksheet.courseId, file);
+      const latest =
+        editor.latest()?.items.find((row) => row.id === item.id) ?? item;
       patchItem(item.id, {
-        config: attachMedia(item.type, item.config, {
+        config: attachMedia(latest.type, latest.config, {
           id: saved.id,
           kind: saved.kind,
           name: saved.name,
@@ -655,45 +604,31 @@ export default function EditorShell({ worksheetId }: { worksheetId: number }) {
         }),
       });
     } catch (err) {
-      setError(message(err));
+      reportError(err);
     }
   }
 
   async function remove(id: number) {
-    if (!doc) return;
-    const result = await api.removeItem(
-      doc.worksheet.id,
-      id,
-      doc.worksheet.version,
-    );
-    setDoc(
-      (current) =>
-        current && {
-          ...current,
-          worksheet: { ...current.worksheet, version: result.version },
-          items: current.items.filter(
+    try {
+      await run(async (current) => {
+        const result = await api.removeItem(
+          current.worksheet.id,
+          id,
+          current.worksheet.version,
+        );
+        commit((now) => ({
+          ...now,
+          worksheet: { ...now.worksheet, version: result.version },
+          items: now.items.filter(
             (row) => row.id !== id && row.parentId !== id,
           ),
-        },
-    );
-    setSelected(null);
+        }));
+      });
+      setSelected(null);
+    } catch (err) {
+      reportError(err);
+    }
   }
-
-  async function keepMine() {
-    if (!doc || !conflict) return;
-    const reloaded = await api.load(doc.worksheet.id);
-    const mine = doc;
-    setDoc({
-      ...mine,
-      worksheet: { ...mine.worksheet, version: reloaded.worksheet.version },
-    });
-    setConflict(null);
-    schedule("sheet");
-  }
-}
-
-function message(err: unknown): string {
-  return err instanceof Error ? err.message : "Could not save";
 }
 
 function asStudent(item: EditorItem): StudentItem {
@@ -816,9 +751,11 @@ function OutlineRow({
 
 function SheetInspector({
   sheet,
+  started,
   onChange,
 }: {
   sheet: EditorSheet;
+  started: number;
   onChange: (patch: Partial<EditorSheet>) => void;
 }) {
   const settings = sheet.settings ?? {};
@@ -835,6 +772,33 @@ function SheetInspector({
           value={sheet.title ?? ""}
           onChange={(event) => onChange({ title: event.target.value })}
         />
+      </div>
+      <div>
+        <Label htmlFor="sheet-language">Language</Label>
+        <select
+          id="sheet-language"
+          className="w-full rounded-md border border-slate-300 px-2 py-1"
+          value={sheet.languageCode}
+          disabled={started > 0}
+          onChange={(event) =>
+            onChange({
+              languageCode: event.target.value,
+              // Mark categories belong to one language.
+              settings: { ...settings, graded_marks: [] },
+            })
+          }
+        >
+          {worksheetLanguages.map((row) => (
+            <option key={row.code} value={row.code}>
+              {row.label}
+            </option>
+          ))}
+        </select>
+        {started > 0 && (
+          <p className="mt-1 text-xs text-slate-600">
+            Students have answers, so the language is fixed.
+          </p>
+        )}
       </div>
       <div>
         <Label htmlFor="sheet-feedback">Feedback</Label>

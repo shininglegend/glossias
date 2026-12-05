@@ -2,8 +2,11 @@ package worksheets
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"glossias/src/pkg/generated/db"
@@ -216,8 +219,12 @@ func ListCharts(ctx context.Context, courseID int) ([]Chart, error) {
 	return out, nil
 }
 
-// UpdateChart replaces a chart's key, definition, and answer key.
-func UpdateChart(ctx context.Context, in Chart) (Chart, error) {
+// UpdateChart replaces a chart's key, definition, and answer key. Answers on
+// items that use the chart are re-graded against the new chart in the same
+// transaction; a regrade that would lower awarded points is refused with a
+// *PointLossError unless confirm is set. The key cannot change while items
+// refer to the chart by it.
+func UpdateChart(ctx context.Context, in Chart, confirm bool) (Chart, error) {
 	if err := ready(); err != nil {
 		return Chart{}, err
 	}
@@ -227,16 +234,101 @@ func UpdateChart(ctx context.Context, in Chart) (Chart, error) {
 	if err := validateChart(in); err != nil {
 		return Chart{}, err
 	}
-	row, err := queries.UpdateWorksheetChart(ctx, db.UpdateWorksheetChartParams{
-		ChartID:    int32(in.ID),
-		ChartKey:   in.Key,
-		Definition: string(in.Definition),
-		AnswerKey:  string(in.AnswerKey),
+	var saved Chart
+	var jobs []aiJob
+	err := models.WithTransaction(ctx, func(txCtx context.Context) error {
+		if _, err := queries.LockWorksheetChart(txCtx, int32(in.ID)); err != nil {
+			return dbErr(err)
+		}
+		currentRow, err := queries.GetWorksheetChart(txCtx, int32(in.ID))
+		if err != nil {
+			return dbErr(err)
+		}
+		current := toChart(currentRow)
+		if current.CourseID != in.CourseID {
+			return ErrNotFound
+		}
+		rows, err := queries.ListLiveItemsByChart(txCtx, db.ListLiveItemsByChartParams{
+			CourseID: int32(in.CourseID), ChartKey: current.Key, ChartID: strconv.Itoa(current.ID),
+		})
+		if err != nil {
+			return err
+		}
+		if in.Key != current.Key && len(rows) > 0 {
+			return fmt.Errorf("%w: %d items use chart %s; its key cannot change", ErrInvalid, len(rows), current.Key)
+		}
+		row, err := queries.UpdateWorksheetChart(txCtx, db.UpdateWorksheetChartParams{
+			ChartID:    int32(in.ID),
+			ChartKey:   in.Key,
+			Definition: string(in.Definition),
+			AnswerKey:  string(in.AnswerKey),
+		})
+		if err != nil {
+			return dbErr(err)
+		}
+		saved = toChart(row)
+		if len(rows) == 0 || (sameJSON(current.Definition, saved.Definition) && sameJSON(current.AnswerKey, saved.AnswerKey)) {
+			return nil
+		}
+		jobs, err = regradeChartItems(txCtx, rows, confirm)
+		return err
 	})
 	if err != nil {
-		return Chart{}, dbErr(err)
+		return Chart{}, err
 	}
-	return toChart(row), nil
+	if svc := currentAIGrading(); svc != nil && len(jobs) > 0 {
+		svc.Enqueue(jobs)
+	}
+	return saved, nil
+}
+
+// regradeChartItems re-grades the answered items among rows after their
+// chart changed. Losses are collected across items and refused together.
+func regradeChartItems(ctx context.Context, rows []db.WorksheetItem, confirm bool) ([]aiJob, error) {
+	ids := make([]int32, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ItemID
+	}
+	if err := queries.DeleteWorksheetAIVerdictsByItems(ctx, ids); err != nil {
+		return nil, err
+	}
+	answered, err := queries.ListItemsWithResponses(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	sheets := map[int]Worksheet{}
+	var jobs []aiJob
+	var losses []PointLoss
+	for _, row := range rows {
+		if !slices.Contains(answered, row.ItemID) {
+			continue
+		}
+		item, err := toItem(row)
+		if err != nil {
+			return nil, err
+		}
+		sheet, ok := sheets[item.WorksheetID]
+		if !ok {
+			if sheet, err = GetWorksheet(ctx, item.WorksheetID); err != nil {
+				return nil, err
+			}
+			sheets[item.WorksheetID] = sheet
+		}
+		_, more, err := regradeItem(ctx, item, sheet, confirm, nil, "", true)
+		var loss *PointLossError
+		if errors.As(err, &loss) {
+			losses = append(losses, loss.Losses...)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		jobs = append(jobs, more...)
+	}
+	if len(losses) > 0 {
+		return nil, &PointLossError{Losses: losses}
+	}
+	return jobs, nil
 }
 
 // DeleteChart removes a chart that has no student cells. A chart that already
@@ -299,6 +391,12 @@ func ListChartsForStudent(ctx context.Context, courseID int) ([]StudentChart, er
 		}
 	}
 	return out, nil
+}
+
+// ValidateChart checks a chart definition and answer key against the chart
+// schemas and against each other.
+func ValidateChart(definition, answerKey json.RawMessage) error {
+	return validateChartDocument(definition, answerKey)
 }
 
 func validateChart(in Chart) error {

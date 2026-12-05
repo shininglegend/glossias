@@ -142,7 +142,7 @@ func (h *Handler) updateMedia(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	if body.ClearFile && current.Bucket != "" && current.FilePath != "" {
-		h.removeObject(r, current.Bucket, current.FilePath)
+		h.removeObject(r, current.ID, current.Bucket, current.FilePath)
 	}
 	h.ok(w, saved)
 }
@@ -168,7 +168,7 @@ func (h *Handler) deleteMedia(w http.ResponseWriter, r *http.Request, id int) {
 		return
 	}
 	if current.Bucket != "" && current.FilePath != "" {
-		h.removeObject(r, current.Bucket, current.FilePath)
+		h.removeObject(r, current.ID, current.Bucket, current.FilePath)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -273,7 +273,7 @@ func (h *Handler) attachMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if prevPath != "" && (prevBucket != saved.Bucket || prevPath != saved.FilePath) {
-		h.removeObject(r, prevBucket, prevPath)
+		h.removeObject(r, saved.ID, prevBucket, prevPath)
 	}
 	h.ok(w, saved)
 }
@@ -494,7 +494,18 @@ func (h *Handler) storyLink(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, link)
 }
 
-func (h *Handler) removeObject(r *http.Request, bucket, objectPath string) {
+// removeObject deletes a storage object that library row mediaID no longer
+// uses, unless another row still points at it: a course copied to a new
+// term shares its source's objects.
+func (h *Handler) removeObject(r *http.Request, mediaID int, bucket, objectPath string) {
+	shared, err := ws.MediaObjectShared(r.Context(), mediaID, bucket, objectPath)
+	if err != nil {
+		h.log.Warn("worksheet media object left in storage; could not check other references", "error", err, "bucket", bucket, "path", objectPath)
+		return
+	}
+	if shared {
+		return
+	}
 	if err := models.DeleteStorageObject(r.Context(), bucket, objectPath); err != nil {
 		h.log.Warn("worksheet media object left in storage", "error", err, "bucket", bucket, "path", objectPath)
 	}
@@ -529,15 +540,31 @@ func (h *Handler) decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// writeErr is the one mapping from worksheet errors to responses for every
+// admin worksheet route.
 func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		return false
 	}
+	var loss *ws.PointLossError
+	var blocked *ws.PublishError
 	switch {
+	case errors.As(err, &loss):
+		h.failData(w, http.StatusConflict, "confirm point loss", loss.Losses)
+	case errors.As(err, &blocked):
+		h.failData(w, http.StatusBadRequest, "publish blocked", blocked.Checklist)
 	case errors.Is(err, ws.ErrNotFound), errors.Is(err, models.ErrNotFound):
 		h.fail(w, http.StatusNotFound, "not found")
 	case errors.Is(err, ws.ErrConflict):
 		h.fail(w, http.StatusConflict, "edit conflict")
+	case errors.Is(err, ws.ErrItemHasAnswers):
+		h.fail(w, http.StatusConflict, ws.ErrItemHasAnswers.Error())
+	case errors.Is(err, ws.ErrWorksheetHasAnswers):
+		h.fail(w, http.StatusConflict, ws.ErrWorksheetHasAnswers.Error())
+	case errors.Is(err, ws.ErrChartHasCells):
+		h.fail(w, http.StatusConflict, ws.ErrChartHasCells.Error())
+	case errors.Is(err, ws.ErrDuplicateCode):
+		h.fail(w, http.StatusConflict, "a worksheet with that code already exists")
 	case errors.Is(err, models.ErrDuplicate):
 		h.fail(w, http.StatusConflict, "a library entry with that name already exists")
 	case errors.Is(err, models.ErrInvalidSectionFilter):
@@ -552,9 +579,28 @@ func (h *Handler) writeErr(w http.ResponseWriter, r *http.Request, err error) bo
 }
 
 func (h *Handler) fail(w http.ResponseWriter, status int, msg string) {
+	h.failData(w, status, msg, nil)
+}
+
+// failData is fail with a payload the client acts on (current version,
+// point losses, publish checklist).
+func (h *Handler) failData(w http.ResponseWriter, status int, msg string, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(types.APIResponse{Success: false, Error: msg})
+	_ = json.NewEncoder(w).Encode(types.APIResponse{Success: false, Error: msg, Data: data})
+}
+
+// courseFromPath reads the {id} course id and checks the caller may act on it.
+func (h *Handler) courseFromPath(w http.ResponseWriter, r *http.Request) (int, bool) {
+	courseID, err := strconv.Atoi(mux.Vars(r)["id"])
+	if err != nil || courseID < 1 {
+		h.fail(w, http.StatusBadRequest, "invalid course id")
+		return 0, false
+	}
+	if !h.allow(w, r, courseID) {
+		return 0, false
+	}
+	return courseID, true
 }
 
 func (h *Handler) ok(w http.ResponseWriter, data any) {

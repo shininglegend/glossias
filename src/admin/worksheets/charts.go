@@ -2,7 +2,6 @@ package worksheets
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 
@@ -28,19 +27,19 @@ func (h *Handler) shapes(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
-	courseID, ok := h.course(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return
 	}
 	charts, err := ws.ListCharts(r.Context(), courseID)
-	if h.writeChartErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
 	h.ok(w, map[string]any{"charts": charts})
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
-	courseID, ok := h.course(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return
 	}
@@ -54,7 +53,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		Definition: body.Definition,
 		AnswerKey:  body.AnswerKey,
 	})
-	if h.writeChartErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
 	h.ok(w, chart)
@@ -69,7 +68,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
 	if err == nil && chart.CourseID != courseID {
 		err = ws.ErrNotFound
 	}
-	if h.writeChartErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
 	h.ok(w, chart)
@@ -84,7 +83,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 	if err == nil && current.CourseID != courseID {
 		err = ws.ErrNotFound
 	}
-	if h.writeChartErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
 	body, ok := h.chartBody(w, r)
@@ -97,8 +96,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request) {
 		Key:        body.Key,
 		Definition: body.Definition,
 		AnswerKey:  body.AnswerKey,
-	})
-	if h.writeChartErr(w, r, err) {
+	}, body.ConfirmPointLoss)
+	if h.writeErr(w, r, err) {
 		return
 	}
 	h.ok(w, chart)
@@ -113,10 +112,10 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request) {
 	if err == nil && current.CourseID != courseID {
 		err = ws.ErrNotFound
 	}
-	if h.writeChartErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
-	if h.writeChartErr(w, r, ws.DeleteChart(r.Context(), chartID)) {
+	if h.writeErr(w, r, ws.DeleteChart(r.Context(), chartID)) {
 		return
 	}
 	h.ok(w, map[string]bool{"deleted": true})
@@ -129,7 +128,7 @@ type generateBody struct {
 }
 
 func (h *Handler) generate(w http.ResponseWriter, r *http.Request) {
-	courseID, ok := h.course(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return
 	}
@@ -144,7 +143,7 @@ func (h *Handler) generate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		definition, key, err = ws.BuildChart(body.Shape, body.Verbs)
 	}
-	if h.writeChartErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
 	h.ok(w, map[string]any{
@@ -158,6 +157,9 @@ type chartBody struct {
 	Key        string          `json:"key"`
 	Definition json.RawMessage `json:"definition"`
 	AnswerKey  json.RawMessage `json:"answerKey"`
+	// ConfirmPointLoss accepts a regrade of chart-backed answers that lowers
+	// points already awarded (update only).
+	ConfirmPointLoss bool `json:"confirmPointLoss"`
 }
 
 func (h *Handler) chartBody(w http.ResponseWriter, r *http.Request) (chartBody, bool) {
@@ -171,20 +173,8 @@ func (h *Handler) chartBody(w http.ResponseWriter, r *http.Request) (chartBody, 
 	return body, true
 }
 
-func (h *Handler) course(w http.ResponseWriter, r *http.Request) (int, bool) {
-	courseID, err := strconv.Atoi(mux.Vars(r)["id"])
-	if err != nil || courseID < 1 {
-		h.fail(w, http.StatusBadRequest, "invalid course id")
-		return 0, false
-	}
-	if !h.allow(w, r, courseID) {
-		return 0, false
-	}
-	return courseID, true
-}
-
 func (h *Handler) chart(w http.ResponseWriter, r *http.Request) (int, int, bool) {
-	courseID, ok := h.course(w, r)
+	courseID, ok := h.courseFromPath(w, r)
 	if !ok {
 		return 0, 0, false
 	}
@@ -194,22 +184,4 @@ func (h *Handler) chart(w http.ResponseWriter, r *http.Request) (int, int, bool)
 		return 0, 0, false
 	}
 	return courseID, chartID, true
-}
-
-func (h *Handler) writeChartErr(w http.ResponseWriter, r *http.Request, err error) bool {
-	if err == nil {
-		return false
-	}
-	switch {
-	case errors.Is(err, ws.ErrNotFound):
-		h.fail(w, http.StatusNotFound, "chart not found")
-	case errors.Is(err, ws.ErrChartHasCells):
-		h.fail(w, http.StatusConflict, "chart has student cells")
-	case errors.Is(err, ws.ErrInvalid):
-		h.fail(w, http.StatusBadRequest, err.Error())
-	default:
-		h.log.Error("chart request failed", "error", err, "path", r.URL.Path)
-		h.fail(w, http.StatusInternalServerError, "internal server error")
-	}
-	return true
 }

@@ -14,7 +14,7 @@ func TestChecklistBlocksMissingKeyAndEmptyGroup(t *testing.T) {
 		{ID: 2, Type: TypeGroup, Grading: GradingNone, Config: json.RawMessage(`{"scoring":"sum"}`)},
 		{ID: 3, Type: TypeGrid, Grading: GradingAuto, Points: 1, Config: json.RawMessage(`{"chart_ref":{"chart_key":"07-paal-qatal","rows":["r1"]}}`)},
 	}
-	list := ChecklistFor(sheet, items, nil, nil)
+	list := ChecklistFor(sheet, items, nil, nil, nil)
 	codes := map[string]int{}
 	for _, issue := range list.Errors {
 		codes[issue.Code]++
@@ -32,14 +32,14 @@ func TestChecklistMediaAndMixedScript(t *testing.T) {
 		ID: 4, Type: TypeTask, Grading: GradingCompletion, Points: 1,
 		Config: json.RawMessage(`{"boxes":1,"checks":[{"id":"v","label":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"שלוםhello","lang":"en"}]}]}}],"image_media_id":9}`),
 	}
-	missing := ChecklistFor(Worksheet{}, []Item{item}, nil, nil)
+	missing := ChecklistFor(Worksheet{}, []Item{item}, nil, nil, nil)
 	if len(missing.Errors) != 1 || missing.Errors[0].Code != IssueMissingMedia {
 		t.Fatalf("missing = %+v", missing.Errors)
 	}
 	if len(missing.Warnings) != 1 || missing.Warnings[0].Code != IssueMixedScript {
 		t.Fatalf("warnings = %+v", missing.Warnings)
 	}
-	present := ChecklistFor(Worksheet{}, []Item{item}, []Media{{ID: 9, URL: "https://video.example/v"}}, nil)
+	present := ChecklistFor(Worksheet{}, []Item{item}, []Media{{ID: 9, URL: "https://video.example/v"}}, nil, nil)
 	if len(present.Errors) != 0 {
 		t.Fatalf("present media still blocked: %+v", present.Errors)
 	}

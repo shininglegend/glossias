@@ -41,6 +41,7 @@ func (h *Handler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 	in.CourseID = courseID
 	in.SavedBy = userID
+	in.Replace = r.URL.Query().Get("replace") == "1"
 	result, err := ws.ImportDraft(r.Context(), in)
 	if err != nil {
 		h.writeImportErr(w, r, err)

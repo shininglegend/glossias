@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,9 +70,9 @@ func TestPlanGradesRefusesToDropPoints(t *testing.T) {
 	zero := 0.0
 	responses := []Response{
 		{UserID: "up", Value: json.RawMessage(`{"text":"beta"}`), State: StateIncorrect, PointsAwarded: &zero, VerdictSource: "auto"},
-		{UserID: "down", Value: json.RawMessage(`{"text":"nope"}`), State: StateCorrect, PointsAwarded: &two, VerdictSource: "teacher"},
+		{UserID: "down", Value: json.RawMessage(`{"text":"nope"}`), State: StateCorrect, PointsAwarded: &two, VerdictSource: "auto"},
 	}
-	plans, losses, err := planGrades(context.Background(), item, sheet, responses, nil)
+	plans, losses, err := planGrades(context.Background(), item, sheet, responses, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,13 +91,52 @@ func TestPlanGradesRefusesToDropPoints(t *testing.T) {
 
 	plans, losses, err = planGrades(context.Background(), item, sheet, responses, []ReviewVerdict{{
 		UserID: "down", Verdict: "accept", Feedback: "I'll allow it.",
-	}})
+	}}, false)
 	if err != nil || len(losses) != 0 {
 		t.Fatalf("teacher accept losses = %+v err=%v", losses, err)
 	}
 	for _, plan := range plans {
 		if plan.userID == "down" && (plan.state != StateCorrect || plan.event != "teacher_grade" || plan.feedback != "I'll allow it.") {
 			t.Fatalf("teacher plan = %+v", plan)
+		}
+	}
+}
+
+// A second review call must not touch students graded by an earlier one.
+// Regression: every ApplyReview re-ran the auto-grader on the whole class,
+// sending teacher-accepted answers back to pending_teacher (as a point loss)
+// and teacher-rejected AI answers back to pending_ai (silently).
+func TestPlanGradesLeavesEarlierVerdictsAlone(t *testing.T) {
+	two, zero := 2.0, 0.0
+	sheet := Worksheet{ID: 1, CourseID: 1, LanguageCode: "en", Settings: json.RawMessage(`{}`)}
+	for _, grading := range []string{GradingTeacher, GradingAI, GradingAutoThenAI} {
+		item := Item{
+			ID: 4, WorksheetID: 1, Type: TypeResponse, Points: 2, Grading: grading,
+			Config:    json.RawMessage(`{"language":"en"}`),
+			AnswerKey: json.RawMessage(`{"accepted":["beta"]}`),
+		}
+		responses := []Response{
+			{UserID: "a", Value: json.RawMessage(`{"text":"alpha"}`), State: StateCorrect, PointsAwarded: &two, VerdictSource: "teacher"},
+			{UserID: "r", Value: json.RawMessage(`{"text":"gamma"}`), State: StateIncorrect, PointsAwarded: &zero, VerdictSource: "teacher", Feedback: "wrong tense"},
+			{UserID: "ai", Value: json.RawMessage(`{"text":"delta"}`), State: StateCorrect, PointsAwarded: &two, VerdictSource: "ai"},
+			{UserID: "b", Value: json.RawMessage(`{"text":"epsilon"}`), State: StatePendingTeacher},
+		}
+		verdict := []ReviewVerdict{{UserID: "b", Verdict: "accept"}}
+		for _, class := range []bool{false, true} {
+			plans, losses, err := planGrades(context.Background(), item, sheet, responses, verdict, class)
+			if err != nil {
+				t.Fatalf("%s class=%v: %v", grading, class, err)
+			}
+			if len(losses) != 0 {
+				t.Fatalf("%s class=%v: losses = %+v", grading, class, losses)
+			}
+			if len(plans) != 1 || plans[0].userID != "b" || plans[0].state != StateCorrect {
+				t.Fatalf("%s class=%v: plans = %+v, want only b", grading, class, plans)
+			}
+		}
+		users, err := regradeCandidates(responses, verdict, false)
+		if err != nil || len(users) != 1 || users[0] != "b" {
+			t.Fatalf("%s: candidates = %v %v", grading, users, err)
 		}
 	}
 }
@@ -188,5 +228,19 @@ func TestApplyReviewBatchesTheClass(t *testing.T) {
 	}
 	if n := len(mock.Calls("FOR UPDATE")); n != 1 {
 		t.Fatalf("score locks = %d, want 1", n)
+	}
+	// Regression: answers were written before the score rows were locked,
+	// the opposite order to the AI settle, which can deadlock.
+	lockAt, writeAt := -1, -1
+	for i, call := range mock.Calls("") {
+		if lockAt < 0 && strings.Contains(call.SQL, "FOR UPDATE") {
+			lockAt = i
+		}
+		if writeAt < 0 && strings.Contains(call.SQL, "UPDATE worksheet_responses") {
+			writeAt = i
+		}
+	}
+	if lockAt < 0 || writeAt < 0 || lockAt > writeAt {
+		t.Fatalf("score lock at %d, answer write at %d: lock must come first", lockAt, writeAt)
 	}
 }

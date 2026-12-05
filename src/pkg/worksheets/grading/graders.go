@@ -130,8 +130,15 @@ func decodeAll(item Item, response json.RawMessage, cfg, key, resp any) error {
 // answerLanguage resolves a config language ("target" or empty means the
 // worksheet's language).
 func answerLanguage(item Item, configured string) string {
+	return AnswerLanguage(item.Language, configured)
+}
+
+// AnswerLanguage is the language an answer is written in: the configured
+// language, where empty or "target" means the worksheet's language. Every
+// grading path (auto, AI, try-an-answer, promotion) resolves it here.
+func AnswerLanguage(worksheetLang, configured string) string {
 	if configured == "" || configured == languageTargetName {
-		return item.Language
+		return worksheetLang
 	}
 	return configured
 }

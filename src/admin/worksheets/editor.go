@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"glossias/src/apis/types"
 	"glossias/src/auth"
 	ws "glossias/src/pkg/worksheets"
 
@@ -31,12 +30,8 @@ func (h *Handler) registerEditorRoutes(r *mux.Router) {
 }
 
 func (h *Handler) listEditorSheets(w http.ResponseWriter, r *http.Request) {
-	courseID, err := strconv.Atoi(mux.Vars(r)["id"])
-	if err != nil || courseID < 1 {
-		h.fail(w, http.StatusBadRequest, "invalid course id")
-		return
-	}
-	if !h.allow(w, r, courseID) {
+	courseID, ok := h.courseFromPath(w, r)
+	if !ok {
 		return
 	}
 	sheets, err := ws.ListWorksheets(r.Context(), courseID)
@@ -54,12 +49,8 @@ type createSheetBody struct {
 }
 
 func (h *Handler) createEditorSheet(w http.ResponseWriter, r *http.Request) {
-	courseID, err := strconv.Atoi(mux.Vars(r)["id"])
-	if err != nil || courseID < 1 {
-		h.fail(w, http.StatusBadRequest, "invalid course id")
-		return
-	}
-	if !h.allow(w, r, courseID) {
+	courseID, ok := h.courseFromPath(w, r)
+	if !ok {
 		return
 	}
 	var body createSheetBody
@@ -84,7 +75,7 @@ func (h *Handler) createEditorSheet(w http.ResponseWriter, r *http.Request) {
 		LanguageCode:   lang,
 		ExpectedPoints: &points,
 		Status:         ws.StatusDraft,
-		Settings:       json.RawMessage(`{"feedback":"per_item","checks_per_item":1,"graded_marks":[]}`),
+		Settings:       ws.DefaultSettings(),
 	})
 	if h.writeErr(w, r, err) {
 		return
@@ -115,8 +106,12 @@ func (h *Handler) saveEditorSheet(w http.ResponseWriter, r *http.Request) {
 	}
 	body.ID = current.ID
 	body.CourseID = current.CourseID
-	if body.Status == "" {
-		body.Status = current.Status
+	// Status changes only through publish, which runs the checklist.
+	body.Status = current.Status
+	if body.StoryID != nil && !sameStory(body.StoryID, current.StoryID) {
+		if err := ws.CheckStoryInCourse(r.Context(), current.CourseID, *body.StoryID); h.writeErr(w, r, err) {
+			return
+		}
 	}
 	if len(body.Settings) == 0 {
 		body.Settings = current.Settings
@@ -133,17 +128,21 @@ func (h *Handler) saveEditorSheet(w http.ResponseWriter, r *http.Request) {
 }
 
 type itemBody struct {
-	Version     int             `json:"version"`
-	Type        string          `json:"type"`
-	ParentID    *int            `json:"parentId"`
-	Points      float64         `json:"points"`
-	Grading     string          `json:"grading"`
-	Config      json.RawMessage `json:"config"`
-	AnswerKey   json.RawMessage `json:"answerKey"`
-	GradedMarks []string        `json:"gradedMarks"`
-	PassageID   *int            `json:"passageId"`
-	ReviewFlags []string        `json:"reviewFlags"`
-	Position    int             `json:"position"`
+	Version int `json:"version"`
+	// ConfirmPointLoss accepts a regrade that lowers points already awarded.
+	// Without it such a save is answered 409 "confirm point loss" with the
+	// students who would lose points.
+	ConfirmPointLoss bool            `json:"confirmPointLoss"`
+	Type             string          `json:"type"`
+	ParentID         *int            `json:"parentId"`
+	Points           float64         `json:"points"`
+	Grading          string          `json:"grading"`
+	Config           json.RawMessage `json:"config"`
+	AnswerKey        json.RawMessage `json:"answerKey"`
+	GradedMarks      []string        `json:"gradedMarks"`
+	PassageID        *int            `json:"passageId"`
+	ReviewFlags      []string        `json:"reviewFlags"`
+	Position         int             `json:"position"`
 }
 
 func (h *Handler) createEditorItem(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +225,7 @@ func (h *Handler) saveEditorItem(w http.ResponseWriter, r *http.Request) {
 		PassageID:        body.PassageID,
 		ReviewFlags:      body.ReviewFlags,
 		Position:         body.Position,
+		ConfirmPointLoss: body.ConfirmPointLoss,
 	})
 	if h.conflict(w, r, sheet.ID, err) {
 		return
@@ -252,7 +252,7 @@ func (h *Handler) deleteEditorItem(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, http.StatusBadRequest, "version is required")
 		return
 	}
-	if err := ws.SoftDeleteItem(r.Context(), itemID, version); h.conflict(w, r, sheet.ID, err) {
+	if err := ws.SoftDeleteItem(r.Context(), sheet.ID, itemID, version); h.conflict(w, r, sheet.ID, err) {
 		return
 	}
 	userID, _ := auth.GetUserIDWithOk(r)
@@ -297,12 +297,6 @@ func (h *Handler) publishEditor(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, _ := auth.GetUserIDWithOk(r)
 	doc, err := ws.Publish(r.Context(), sheet.ID, body.Version, userID)
-	var blocked *ws.PublishError
-	if errors.As(err, &blocked) {
-		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(types.APIResponse{Success: false, Error: "publish blocked", Data: blocked.Checklist})
-		return
-	}
 	if h.conflict(w, r, sheet.ID, err) {
 		return
 	}
@@ -332,13 +326,14 @@ func (h *Handler) restoreEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Version int `json:"version"`
+		Version          int  `json:"version"`
+		ConfirmPointLoss bool `json:"confirmPointLoss"`
 	}
 	if !h.decode(w, r, &body) {
 		return
 	}
 	userID, _ := auth.GetUserIDWithOk(r)
-	doc, err := ws.Restore(r.Context(), sheet.ID, revisionID, body.Version, userID)
+	doc, err := ws.Restore(r.Context(), sheet.ID, revisionID, body.Version, userID, body.ConfirmPointLoss)
 	if h.conflict(w, r, sheet.ID, err) {
 		return
 	}
@@ -375,7 +370,10 @@ func (h *Handler) conflict(w http.ResponseWriter, r *http.Request, worksheetID i
 		data["title"] = current.Title
 		data["updatedAt"] = current.UpdatedAt
 	}
-	w.WriteHeader(http.StatusConflict)
-	_ = json.NewEncoder(w).Encode(types.APIResponse{Success: false, Error: "edit conflict", Data: data})
+	h.failData(w, http.StatusConflict, "edit conflict", data)
 	return true
+}
+
+func sameStory(a, b *int) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }

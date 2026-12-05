@@ -37,7 +37,13 @@ var (
 	// ErrItemHasAnswers is returned when an item that already has answers
 	// would change type.
 	ErrItemHasAnswers = errors.New("item has student answers")
+	// ErrDuplicateCode is returned when a worksheet code is already used in
+	// the course. It wraps models.ErrDuplicate.
+	ErrDuplicateCode = fmt.Errorf("%w: worksheet code", models.ErrDuplicate)
 )
+
+// worksheetCodeConstraint is the UNIQUE (course_id, code) key from 00020.
+const worksheetCodeConstraint = "worksheets_course_id_code_key"
 
 // SetDB points the worksheet package at a database connection. Pass the same
 // value main passes to models.SetDB.
@@ -79,6 +85,9 @@ func writeErr(err error) error {
 	}
 	switch pgErr.Code {
 	case "23505":
+		if pgErr.ConstraintName == worksheetCodeConstraint {
+			return ErrDuplicateCode
+		}
 		return fmt.Errorf("%w: %s", models.ErrDuplicate, pgErr.ConstraintName)
 	case "23503":
 		return fmt.Errorf("%w: %s", ErrInvalid, pgErr.ConstraintName)

@@ -59,11 +59,12 @@ export function TaskItem({
           <input
             type="checkbox"
             className="mt-2 h-4 w-4"
+            aria-labelledby={`task-${item.id}-${check.id}`}
             checked={!!checked[index]}
             disabled={locked}
             onChange={(event) => setBox(index, event.target.checked)}
           />
-          <div className="min-w-0 flex-1">
+          <div id={`task-${item.id}-${check.id}`} className="min-w-0 flex-1">
             <RichText
               value={check.label}
               languageCode={languageCode}
@@ -203,7 +204,9 @@ export function ResponseItem({
   return (
     <div className="space-y-3">
       {config.personCue && <PersonCueBadge cue={config.personCue} />}
-      <RichText value={config.prompt} languageCode={languageCode} />
+      <div id={`item-${item.id}-prompt`}>
+        <RichText value={config.prompt} languageCode={languageCode} />
+      </div>
       {config.requiredWords && (
         <p className="text-sm text-slate-600" dir="auto">
           Use at least {config.requiredWords.count} of:{" "}
@@ -222,6 +225,7 @@ export function ResponseItem({
               answerLanguage={config.language}
               size={config.size}
               value={slots[index] ?? ""}
+              labelledBy={`item-${item.id}-prompt`}
               locked={locked}
               hint={index === 0}
               onChange={(text) => {
@@ -241,6 +245,7 @@ export function ResponseItem({
           answerLanguage={config.language}
           size={config.size}
           value={typeof value.text === "string" ? value.text : ""}
+          labelledBy={`item-${item.id}-prompt`}
           locked={locked}
           onChange={(text) => onChange({ text })}
         />

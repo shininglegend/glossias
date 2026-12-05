@@ -5,15 +5,26 @@ import Label from "~/components/ui/Label";
 import type { EditorItem, EditorSheet } from "~/lib/worksheets/editor";
 import {
   answerLanguage,
-  docText,
   gradedForms,
   hasTargetLetters,
   sameGradedForm,
   stringList,
-  textDoc,
 } from "~/lib/worksheets/itemForms";
 import { asDoc, type RichDoc } from "~/lib/worksheets/student/richText";
 import { useWorksheetEditorApi } from "~/services/worksheetEditorApi";
+import {
+  useWorksheetLibraryApi,
+  type LibraryPassage,
+} from "~/services/worksheetLibraryApi";
+import {
+  AlternativeList,
+  ChoiceFields,
+  ClozeFields,
+  GridFields,
+  MatchFields,
+  SelectFields,
+  TaskFields,
+} from "./inspectorFields";
 import { MediaTools } from "./MediaTools";
 import { RichTextEditor } from "./RichTextEditor";
 
@@ -38,6 +49,7 @@ export function ItemInspector({
   onDelete: () => void;
 }) {
   const api = useWorksheetEditorApi();
+  const library = useWorksheetLibraryApi();
   const config = item.config ?? {};
   const key = item.answerKey ?? {};
   const sheetMarks = stringList(sheet.settings.graded_marks);
@@ -53,6 +65,24 @@ export function ItemInspector({
     { id: number; name: string; body: string }[]
   >([]);
   const [templateName, setTemplateName] = useState("");
+  const [passages, setPassages] = useState<LibraryPassage[]>([]);
+  const needsPassages = item.type === "select";
+
+  useEffect(() => {
+    if (!needsPassages) return;
+    let cancelled = false;
+    library
+      .getLibrary(sheet.courseId)
+      .then((found) => {
+        if (!cancelled) setPassages(found.passages ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setPassages([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [library, needsPassages, sheet.courseId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,7 +172,18 @@ export function ItemInspector({
         onPrompt={setPrompt}
         onConfig={setConfig}
       />
-      <TypeFields item={item} onConfig={setConfig} onKey={setKey} />
+      <TypeFields
+        item={item}
+        passages={passages}
+        onConfig={setConfig}
+        onKey={setKey}
+        onPassage={(id) =>
+          onChange({
+            passageId: id,
+            config: { ...config, passage_id: id ?? undefined },
+          })
+        }
+      />
 
       {item.type === "response" && (
         <AcceptedAnswers
@@ -299,7 +340,7 @@ function PromptField({
   onPrompt: (doc: RichDoc) => void;
   onConfig: (patch: Record<string, unknown>) => void;
 }) {
-  if (item.type === "task" || item.type === "match") return null;
+  if (item.type === "task") return null;
   return (
     <div>
       <Label>Prompt</Label>
@@ -342,12 +383,16 @@ function PromptField({
 
 function TypeFields({
   item,
+  passages,
   onConfig,
   onKey,
+  onPassage,
 }: {
   item: EditorItem;
+  passages: LibraryPassage[];
   onConfig: (patch: Record<string, unknown>) => void;
   onKey: (patch: Record<string, unknown>) => void;
+  onPassage: (id: number | null) => void;
 }) {
   const config = item.config;
   const key = item.answerKey ?? {};
@@ -377,34 +422,42 @@ function TypeFields({
         />
       );
     case "cloze":
-      return <ClozeFields config={config} blanks={key.blanks} onKey={onKey} />;
+      return (
+        <ClozeFields
+          ids={blankIds(config.prompt)}
+          blanks={key.blanks}
+          onKey={onKey}
+        />
+      );
     case "match":
-      return <MatchFields pairs={key.pairs} onKey={onKey} />;
+      return (
+        <MatchFields
+          config={config}
+          pairs={key.pairs}
+          onConfig={onConfig}
+          onKey={onKey}
+        />
+      );
     case "grid":
-      return <GridFields config={config} cells={key.cells} onKey={onKey} />;
+      return (
+        <GridFields
+          config={config}
+          cells={key.cells}
+          onConfig={onConfig}
+          onKey={onKey}
+        />
+      );
     case "select":
       return (
-        <div>
-          <Label htmlFor="select-units">Target units</Label>
-          <Input
-            id="select-units"
-            value={selectUnits(key.targets)}
-            onChange={(event) =>
-              onKey({
-                targets: [
-                  {
-                    label: "",
-                    units: event.target.value
-                      .split(/[\s,]+/)
-                      .filter(Boolean)
-                      .map((n) => Number(n))
-                      .filter((n) => Number.isInteger(n)),
-                  },
-                ],
-              })
-            }
-          />
-        </div>
+        <SelectFields
+          config={config}
+          targets={key.targets}
+          passageId={selectPassageId(item)}
+          passages={passages}
+          onConfig={onConfig}
+          onKey={onKey}
+          onPassage={onPassage}
+        />
       );
     case "print":
       return (
@@ -453,244 +506,28 @@ function AcceptedAnswers({
   lang: string;
   onChange: (next: string[]) => void;
 }) {
-  const rows = accepted.length ? accepted : [""];
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="font-medium">Accepted answers</legend>
-      {rows.map((answer, index) => {
-        const form = forms.find((row) => row.answer === answer.trim());
-        return (
-          <div key={index} className="grid grid-cols-[1fr_auto] gap-2">
-            <Input
-              aria-label={`Accepted answer ${index + 1}`}
-              value={answer}
-              onChange={(event) => {
-                const next = [...rows];
-                next[index] = event.target.value;
-                onChange(next.filter((row, i) => row.trim() || i === index));
-              }}
-            />
-            <span className="self-center text-xs text-slate-500">
+      <AlternativeList
+        label="Accepted answer"
+        values={accepted}
+        onChange={onChange}
+        hint={(answer) => {
+          const form = forms.find((row) => row.answer === answer.trim());
+          return (
+            <>
               graded as {form?.gradedAs || "—"}
               {form && !hasTargetLetters(lang, form.answer)
                 ? " · no target letters"
                 : ""}
-            </span>
-          </div>
-        );
-      })}
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={() => onChange([...rows, ""])}
-      >
-        + alternative
-      </Button>
+            </>
+          );
+        }}
+      />
       {sameGradedForm(forms) && (
         <p className="text-xs text-amber-800">Two answers grade the same.</p>
       )}
-    </fieldset>
-  );
-}
-
-function TaskFields({
-  config,
-  onConfig,
-}: {
-  config: Record<string, unknown>;
-  onConfig: (patch: Record<string, unknown>) => void;
-}) {
-  const checks = Array.isArray(config.checks) ? config.checks : [];
-  return (
-    <div className="flex flex-col gap-2">
-      {checks.map((check, index) => {
-        const row = check as { id?: string; label?: unknown };
-        return (
-          <Input
-            key={row.id ?? index}
-            aria-label={`Checkbox ${index + 1}`}
-            value={docText(row.label)}
-            onChange={(event) => {
-              const next = checks.map((entry, i) =>
-                i === index
-                  ? { ...(entry as object), label: textDoc(event.target.value) }
-                  : entry,
-              );
-              onConfig({ checks: next, boxes: next.length });
-            }}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-function ChoiceFields({
-  config,
-  correct,
-  onConfig,
-  onKey,
-}: {
-  config: Record<string, unknown>;
-  correct: string[];
-  onConfig: (patch: Record<string, unknown>) => void;
-  onKey: (patch: Record<string, unknown>) => void;
-}) {
-  const options = Array.isArray(config.options) ? config.options : [];
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="font-medium">Options</legend>
-      {options.map((option, index) => {
-        const row = option as { id?: string; content?: unknown };
-        const id = row.id ?? String(index);
-        return (
-          <label key={id} className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={correct.includes(id)}
-              onChange={(event) => {
-                const next = event.target.checked
-                  ? [...correct, id]
-                  : correct.filter((value) => value !== id);
-                onKey({ correct: next });
-              }}
-            />
-            <Input
-              aria-label={`Option ${id}`}
-              value={docText(row.content)}
-              onChange={(event) => {
-                const next = options.map((entry, i) =>
-                  i === index
-                    ? {
-                        ...(entry as object),
-                        content: textDoc(event.target.value),
-                      }
-                    : entry,
-                );
-                onConfig({ options: next });
-              }}
-            />
-          </label>
-        );
-      })}
-    </fieldset>
-  );
-}
-
-function ClozeFields({
-  config,
-  blanks,
-  onKey,
-}: {
-  config: Record<string, unknown>;
-  blanks: unknown;
-  onKey: (patch: Record<string, unknown>) => void;
-}) {
-  const ids = blankIds(config.prompt);
-  const map = (blanks && typeof blanks === "object" ? blanks : {}) as Record<
-    string,
-    { accepted?: string[] }
-  >;
-  const keys = ids.length ? ids : Object.keys(map);
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="font-medium">Blanks</legend>
-      {keys.map((id) => (
-        <Input
-          key={id}
-          aria-label={`Blank ${id}`}
-          value={(map[id]?.accepted ?? []).join(", ")}
-          onChange={(event) =>
-            onKey({
-              blanks: {
-                ...map,
-                [id]: {
-                  accepted: event.target.value
-                    .split(",")
-                    .map((part) => part.trim())
-                    .filter(Boolean),
-                },
-              },
-            })
-          }
-        />
-      ))}
-    </fieldset>
-  );
-}
-
-function MatchFields({
-  pairs,
-  onKey,
-}: {
-  pairs: unknown;
-  onKey: (patch: Record<string, unknown>) => void;
-}) {
-  const map = (pairs && typeof pairs === "object" ? pairs : {}) as Record<
-    string,
-    string
-  >;
-  const lines = Object.entries(map)
-    .map(([left, right]) => `${left}=${right}`)
-    .join("\n");
-  return (
-    <div>
-      <Label htmlFor="match-pairs">Pairs</Label>
-      <textarea
-        id="match-pairs"
-        className="w-full rounded-md border border-slate-300 px-2 py-1"
-        value={lines}
-        onChange={(event) => {
-          const next: Record<string, string> = {};
-          for (const line of event.target.value.split("\n")) {
-            const [left, right] = line.split("=");
-            if (left?.trim() && right?.trim()) next[left.trim()] = right.trim();
-          }
-          onKey({ pairs: next });
-        }}
-      />
-    </div>
-  );
-}
-
-function GridFields({
-  config,
-  cells,
-  onKey,
-}: {
-  config: Record<string, unknown>;
-  cells: unknown;
-  onKey: (patch: Record<string, unknown>) => void;
-}) {
-  const map = (cells && typeof cells === "object" ? cells : {}) as Record<
-    string,
-    { accepted?: string[] }
-  >;
-  const ids = Object.keys((config.cells as Record<string, unknown>) ?? {});
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="font-medium">Cell answers</legend>
-      {ids.map((id) => (
-        <Input
-          key={id}
-          aria-label={`Cell ${id}`}
-          value={(map[id]?.accepted ?? []).join(", ")}
-          onChange={(event) =>
-            onKey({
-              cells: {
-                ...map,
-                [id]: {
-                  accepted: event.target.value
-                    .split(",")
-                    .map((part) => part.trim())
-                    .filter(Boolean),
-                },
-              },
-            })
-          }
-        />
-      ))}
     </fieldset>
   );
 }
@@ -797,10 +634,10 @@ function blankIds(prompt: unknown): string[] {
   return ids;
 }
 
-function selectUnits(targets: unknown): string {
-  if (!Array.isArray(targets) || !targets[0]) return "";
-  const first = targets[0] as { units?: number[] };
-  return (first.units ?? []).join(" ");
+function selectPassageId(item: EditorItem): number | null {
+  const fromConfig = item.config.passage_id;
+  if (typeof fromConfig === "number" && fromConfig > 0) return fromConfig;
+  return item.passageId ?? null;
 }
 
 function printURL(pages: unknown): string {

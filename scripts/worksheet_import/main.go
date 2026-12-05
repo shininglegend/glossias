@@ -27,14 +27,15 @@ func main() {
 	endpoint := flag.String("endpoint", "", "admin base URL, for example http://localhost:8080")
 	dry := flag.Bool("dry-run", false, "write drafts but do not post them")
 	devAuth := flag.String("dev-auth", "12345678", "value of the dev_auth header; empty omits it")
+	replace := flag.Bool("replace", false, "replace drafts edited since their last import (discards those edits)")
 	flag.Parse()
-	if err := runImport(*course, *docxPath, *keyPath, *pagesDir, *outDir, *endpoint, *dry, *devAuth); err != nil {
+	if err := runImport(*course, *docxPath, *keyPath, *pagesDir, *outDir, *endpoint, *dry, *devAuth, *replace); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runImport(course int, docxPath, keyPath, pagesDir, outDir, endpoint string, dry bool, devAuth string) error {
+func runImport(course int, docxPath, keyPath, pagesDir, outDir, endpoint string, dry bool, devAuth string, replace bool) error {
 	if docxPath == "" {
 		return fmt.Errorf("docx path is required")
 	}
@@ -86,7 +87,7 @@ func runImport(course int, docxPath, keyPath, pagesDir, outDir, endpoint string,
 		return nil
 	}
 	for _, draft := range drafts {
-		if err := postDraft(endpoint, course, devAuth, draft); err != nil {
+		if err := postDraft(endpoint, course, devAuth, replace, draft); err != nil {
 			return err
 		}
 	}

@@ -16,6 +16,8 @@ interface LanguageFieldProps {
   hint?: boolean;
   className?: string;
   id?: string;
+  /** Ids of the elements that name this box (the prompt, a row and column). */
+  labelledBy?: string;
 }
 
 /** An answer box whose direction, lang, and spellcheck follow the language. */
@@ -30,11 +32,13 @@ export function LanguageField({
   hint = true,
   className,
   id,
+  labelledBy,
 }: LanguageFieldProps) {
   const field = fieldDirection(languageCode, answerLanguage);
   const multiline = !compact && (size === "sentence" || size === "paragraph");
   const shared = {
     id,
+    "aria-labelledby": labelledBy,
     dir: field.dir,
     lang: field.lang,
     spellCheck: field.spellCheck,

@@ -1,11 +1,8 @@
 package worksheets
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 
-	"glossias/src/apis/types"
 	"glossias/src/auth"
 	ws "glossias/src/pkg/worksheets"
 )
@@ -46,22 +43,8 @@ func (h *Handler) applyReview(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := auth.GetUserIDWithOk(r)
 	applied, err := ws.ApplyReview(r.Context(), actor, item.ID, body.Verdicts, body.ConfirmPointLoss)
-	if h.writeReviewErr(w, r, err) {
+	if h.writeErr(w, r, err) {
 		return
 	}
 	h.ok(w, applied)
-}
-
-func (h *Handler) writeReviewErr(w http.ResponseWriter, r *http.Request, err error) bool {
-	var loss *ws.PointLossError
-	if errors.As(err, &loss) {
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(types.APIResponse{
-			Success: false,
-			Error:   "confirm point loss",
-			Data:    loss.Losses,
-		})
-		return true
-	}
-	return h.writeErr(w, r, err)
 }

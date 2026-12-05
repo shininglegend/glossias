@@ -43,7 +43,7 @@ func CreateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 		Settings:       string(in.Settings),
 	})
 	if err != nil {
-		return Worksheet{}, err
+		return Worksheet{}, writeErr(err)
 	}
 	return toWorksheet(row)
 }
@@ -135,7 +135,7 @@ func UpdateWorksheet(ctx context.Context, in Worksheet) (Worksheet, error) {
 		})
 		if err != nil {
 			if !errors.Is(dbErr(err), ErrNotFound) {
-				return err
+				return writeErr(err)
 			}
 			if _, getErr := queries.GetWorksheet(txCtx, int32(in.ID)); getErr != nil {
 				return dbErr(getErr)

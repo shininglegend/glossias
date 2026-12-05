@@ -193,7 +193,7 @@ func TestWorksheetGuards(t *testing.T) {
 	if groupID == 0 {
 		t.Fatal("no group")
 	}
-	if err := worksheets.SoftDeleteItem(ctx, groupID, sheet.Version); err != nil {
+	if err := worksheets.SoftDeleteItem(ctx, published.ID, groupID, sheet.Version); err != nil {
 		t.Fatal(err)
 	}
 	left, err := worksheets.ListItems(ctx, published.ID)

@@ -28,8 +28,9 @@ interface PassageViewProps {
   passage: StudentPassage;
   unit?: SelectionUnit;
   selections?: PassageSelection[];
-  activeLabel?: string;
   labelColors?: Record<string, string>;
+  /** Label id to name, so a selected unit announces its label. */
+  labelNames?: Record<string, string>;
   maxSelections?: number;
   locked?: boolean;
   onToggle?: (unit: number) => void;
@@ -41,8 +42,8 @@ export function PassageView({
   passage,
   unit = "word",
   selections = [],
-  activeLabel = "",
   labelColors,
+  labelNames,
   maxSelections,
   locked,
   onToggle,
@@ -55,16 +56,21 @@ export function PassageView({
   const interactive = !!onToggle && !locked;
   const show = (text: string) => (vowels ? text : hideVowels(text));
 
-  const selected = (unitIndex: number) =>
-    selections.find(
-      (selection) =>
-        selection.unit === unitIndex && selection.label === activeLabel,
-    );
+  // A unit chosen under any label counts as selected: it is shown in that
+  // label's colour, announced as pressed with the label's name, and stays
+  // clickable at the limit (clicking relabels it to the active label).
+  const hitFor = (unitIndex: number) =>
+    selections.find((selection) => selection.unit === unitIndex);
 
-  const colorFor = (unitIndex: number) => {
-    const hit = selections.find((selection) => selection.unit === unitIndex);
-    if (!hit) return undefined;
-    return labelColors?.[hit.label] ?? "bg-amber-200";
+  const unitProps = (unitIndex: number) => {
+    const hit = hitFor(unitIndex);
+    return {
+      selected: !!hit,
+      color: hit ? (labelColors?.[hit.label] ?? "bg-amber-200") : undefined,
+      labelName: hit && hit.label ? labelNames?.[hit.label] : undefined,
+      disabled: !interactive || atMax(selections, maxSelections, !!hit),
+      onClick: interactive ? () => onToggle?.(unitIndex) : undefined,
+    };
   };
 
   return (
@@ -100,15 +106,7 @@ export function PassageView({
                 {unit === "line" ? (
                   <UnitButton
                     text={show(line.text || line.tokens.join(" "))}
-                    selected={!!selected(lineIndex)}
-                    color={colorFor(lineIndex)}
-                    disabled={
-                      !interactive ||
-                      atMax(selections, maxSelections, !!selected(lineIndex))
-                    }
-                    onClick={
-                      interactive ? () => onToggle?.(lineIndex) : undefined
-                    }
+                    {...unitProps(lineIndex)}
                   />
                 ) : (
                   units
@@ -117,19 +115,7 @@ export function PassageView({
                       <UnitButton
                         key={item.index}
                         text={show(item.text)}
-                        selected={!!selected(item.index)}
-                        color={colorFor(item.index)}
-                        disabled={
-                          !interactive ||
-                          atMax(
-                            selections,
-                            maxSelections,
-                            !!selected(item.index),
-                          )
-                        }
-                        onClick={
-                          interactive ? () => onToggle?.(item.index) : undefined
-                        }
+                        {...unitProps(item.index)}
                       />
                     ))
                 )}
@@ -155,12 +141,14 @@ function UnitButton({
   text,
   selected,
   color,
+  labelName,
   disabled,
   onClick,
 }: {
   text: string;
   selected: boolean;
   color?: string;
+  labelName?: string;
   disabled: boolean;
   onClick?: () => void;
 }) {
@@ -172,6 +160,7 @@ function UnitButton({
       type="button"
       disabled={disabled && !selected}
       aria-pressed={selected}
+      aria-label={labelName ? `${text}, ${labelName}` : undefined}
       onClick={onClick}
       className={cn(
         "mx-0.5 rounded px-0.5 hover:bg-slate-100 disabled:hover:bg-transparent",

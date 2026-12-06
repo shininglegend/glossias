@@ -176,7 +176,7 @@ Live `fmt.Println` in production paths:
 
 All routes in [routes.ts](file:///Users/jvcte/code/logos-stories/frontend/app/routes.ts) are eager. `canvas-confetti` is in the main chunk and only used on the score page. S26 added six admin editor routes and a drill-down on top of that.
 
-**Fix**: React Router 7 `lazy()` for admin routes and the score page.
+**Fix**: React Router `lazy()` for admin routes and the score page.
 
 ---
 

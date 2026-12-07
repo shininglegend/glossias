@@ -5,9 +5,9 @@ import { useUserContext } from "../contexts/UserContext";
 import type { Story } from "../services/api";
 import { useNavigate } from "react-router";
 import Button from "./ui/Button";
+import PageContainer from "./ui/PageContainer";
 import { Card, CardContent } from "./ui/Card";
 import { LEGAL_CONTACT_EMAIL } from "./LegalPage";
-import { CourseTabs } from "./worksheets/CourseTabs";
 
 function pricingPath(story: Story): string {
   const ids = story.payable_course_ids ?? [];
@@ -233,8 +233,7 @@ export function StoryList() {
   };
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 py-10">
-      <CourseTabs />
+    <PageContainer>
       <div className="mb-8">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900">
           Your Stories
@@ -306,6 +305,6 @@ export function StoryList() {
           />
         </>
       )}
-    </div>
+    </PageContainer>
   );
 }

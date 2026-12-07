@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Footer } from "./Footer";
+import FullBleed from "./ui/FullBleed";
 import { cn } from "~/lib/cn";
 
 export const LEGAL_EFFECTIVE_DATE = "September 7, 2026";
@@ -13,7 +13,7 @@ export function LegalPage({
   children: ReactNode;
 }) {
   return (
-    <div className="-my-4 mx-[calc(50%-50vw)] flex-1 flex flex-col">
+    <FullBleed>
       <article className="flex-1 w-full max-w-3xl mx-auto px-4 py-12">
         <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900">
           {title}
@@ -39,7 +39,6 @@ export function LegalPage({
           {children}
         </div>
       </article>
-      <Footer />
-    </div>
+    </FullBleed>
   );
 }

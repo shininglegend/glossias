@@ -14,19 +14,19 @@ export default function NavBar() {
 
   return (
     <header className="sticky top-0 z-50 bg-primary-800 text-white border-b border-white/10">
-      <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
-        <NavLink to="/" className="font-bold tracking-tight text-3xl">
+      <div className="max-w-6xl mx-auto px-4 py-1 flex items-center justify-between gap-4">
+        <NavLink to="/" className="font-bold tracking-tight text-2xl">
           <img
             src="/logo.png"
             alt="Glossias Logo"
-            className="inline-block h-10 w-10 mr-2"
+            className="inline-block h-11 w-11 -my-1.5 mr-1.5"
           />
           Glossias
         </NavLink>
 
         <nav className="inline-flex items-center gap-2" aria-label="Primary">
           <NavItem to="/" end>
-            Home
+            Stories
           </NavItem>
           <NavItem to="/worksheets">Worksheets</NavItem>
           {isUserAdminOfCourses(userInfo) && (
@@ -66,31 +66,58 @@ export default function NavBar() {
           aria-label="Admin"
           className="border-t border-white/15"
         >
-          <div className="max-w-6xl mx-auto px-4 py-2 items-center gap-2">
+          <div className="max-w-6xl mx-auto px-4 py-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5">
             <NavItem to="/admin" end>
               Dashboard
             </NavItem>
-            {userInfo?.is_super_admin && (
-              <NavItem to="/admin/courses">Courses</NavItem>
-            )}
-            <NavItem to="/admin/users">Users</NavItem>
-            <NavItem to="/admin/stories/add">Add Story</NavItem>
-            <NavItem to="/admin/worksheets">Editor</NavItem>
-            <NavItem to="/admin/worksheets/library">Libraries</NavItem>
-            <NavItem to="/admin/worksheets/rich-text">Rich text</NavItem>
+            <NavGroup label="People">
+              {userInfo?.is_super_admin && (
+                <NavItem to="/admin/courses">Courses</NavItem>
+              )}
+              <NavItem to="/admin/users">Users</NavItem>
+            </NavGroup>
+            <NavGroup label="Content">
+              <NavItem to="/admin/stories/add">Add Story</NavItem>
+              <NavItem to="/admin/worksheets">Editor</NavItem>
+              <NavItem to="/admin/worksheets/library">Libraries</NavItem>
+              <NavItem to="/admin/worksheets/rich-text">Rich text</NavItem>
+            </NavGroup>
             {isUserAdminOfCourses(userInfo) && (
-              <NavItem to="/admin/performance">Student Performance</NavItem>
-            )}
-            {isUserAdminOfCourses(userInfo) && (
-              <NavItem to="/admin/worksheets/gradebook">Gradebook</NavItem>
+              <NavGroup label="Students">
+                <NavItem to="/admin/performance">Performance</NavItem>
+                <NavItem to="/admin/worksheets/gradebook">Gradebook</NavItem>
+              </NavGroup>
             )}
             {userInfo?.is_super_admin && (
-              <NavItem to="/admin/system">System</NavItem>
+              <NavGroup label="Admin">
+                <NavItem to="/admin/system">System</NavItem>
+              </NavGroup>
             )}
           </div>
         </div>
       )}
     </header>
+  );
+}
+
+function NavGroup({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex items-center gap-1 pl-3 border-l border-white/15"
+    >
+      <span className="text-[10px] uppercase tracking-wider text-slate-400 mr-1">
+        {label}
+      </span>
+      {children}
+    </div>
   );
 }
 
@@ -109,7 +136,7 @@ function NavItem({
       end={end}
       className={({ isActive }) =>
         [
-          "px-2 py-1 rounded-md text-slate-300 hover:text-white hover:bg-white/10",
+          "px-2 py-0.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10",
           isActive ? "bg-primary-500/20 text-white" : "",
         ]
           .filter(Boolean)

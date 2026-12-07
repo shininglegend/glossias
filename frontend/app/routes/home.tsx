@@ -1,7 +1,7 @@
 import { Show } from "@clerk/react-router";
 import { StoryList } from "../components/StoryList";
 import { LandingPage } from "../components/LandingPage";
-import { Footer } from "~/components/Footer";
+import FullBleed from "~/components/ui/FullBleed";
 
 export function meta() {
   return [
@@ -16,19 +16,13 @@ export function meta() {
 
 export default function Home() {
   return (
-    // Full-bleed: cancels the padded, centred `container` in root.tsx so the
-    // landing sections and footer span the viewport. `50% - 50vw` shifts the
-    // box from the container's centre to the viewport edge.
-    <div className="-my-4 mx-[calc(50%-50vw)] flex-1 flex flex-col">
-      <div className="flex-1 flex flex-col">
-        <Show when="signed-out">
-          <LandingPage />
-        </Show>
-        <Show when="signed-in">
-          <StoryList />
-        </Show>
-      </div>
-      <Footer />
-    </div>
+    <FullBleed>
+      <Show when="signed-out">
+        <LandingPage />
+      </Show>
+      <Show when="signed-in">
+        <StoryList />
+      </Show>
+    </FullBleed>
   );
 }

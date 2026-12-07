@@ -3,11 +3,11 @@ import { useAuth, Show, SignInButton } from "@clerk/react-router";
 import { useNavigate, useSearchParams } from "react-router";
 import Button from "~/components/ui/Button";
 import { Card, CardContent } from "~/components/ui/Card";
+import PageContainer from "~/components/ui/PageContainer";
 import { useUserContext } from "~/contexts/UserContext";
 import { formatPoints } from "~/lib/worksheets/student/answers";
 import { useWorksheetsApi, worksheetError } from "~/services/worksheetsApi";
 import type { SheetSummary } from "~/types/worksheetStudent";
-import { CourseTabs } from "./CourseTabs";
 
 interface CourseOption {
   id: number;
@@ -57,17 +57,21 @@ function formatWhen(iso?: string): string | null {
 
 export function WorksheetList() {
   const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return <p className="text-slate-600">Loading worksheets…</p>;
+  if (!isLoaded)
+    return (
+      <PageContainer>
+        <p className="text-slate-600">Loading worksheets…</p>
+      </PageContainer>
+    );
   if (!isSignedIn) {
     return (
-      <div>
-        <CourseTabs />
+      <PageContainer>
         <Show when="signed-out">
           <SignInButton>
             <Button type="button">Sign in</Button>
           </SignInButton>
         </Show>
-      </div>
+      </PageContainer>
     );
   }
   return <SignedInList />;
@@ -120,8 +124,7 @@ function SignedInList() {
   }, [sheets]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
-      <CourseTabs />
+    <PageContainer>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-3xl font-bold tracking-tight text-slate-900">
           Worksheets
@@ -182,7 +185,7 @@ function SignedInList() {
           </section>
         ))
       )}
-    </div>
+    </PageContainer>
   );
 }
 

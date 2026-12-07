@@ -1,3 +1,4 @@
+import FullBleed from "~/components/ui/FullBleed";
 import { WorksheetList } from "~/components/worksheets/WorksheetList";
 
 export function meta() {
@@ -5,5 +6,9 @@ export function meta() {
 }
 
 export default function WorksheetsRoute() {
-  return <WorksheetList />;
+  return (
+    <FullBleed>
+      <WorksheetList />
+    </FullBleed>
+  );
 }

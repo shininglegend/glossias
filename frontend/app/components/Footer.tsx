@@ -4,7 +4,7 @@ import { STORY_PHASES } from "~/lib/storyPhases";
 export function Footer() {
   return (
     <footer className="w-full bg-slate-50 border-t border-slate-200">
-      <div className="max-w-6xl mx-auto px-4 py-8">
+      <div className="max-w-6xl mx-auto px-4 pt-8 pb-6">
         <div className="grid md:grid-cols-4 gap-8">
           <div className="md:col-span-2">
             <h3 className="text-2xl font-bold text-slate-900 mb-4">Glossias</h3>

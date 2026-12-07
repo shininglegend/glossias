@@ -137,6 +137,13 @@ export function StoryList() {
   const [openError, setOpenError] = useState<string | null>(null);
   const [loadingStory, setLoadingStory] = useState<number | null>(null);
 
+  // Only people with no course at all (and no admin role) see the invitation.
+  const showAdminInvite =
+    !!userInfo &&
+    (userInfo.enrolled_courses ?? []).length === 0 &&
+    !userInfo.is_super_admin &&
+    (userInfo.course_admin_rights ?? []).length === 0;
+
   // Group stories by course status
   const hasLocked = stories.some((s) => s.locked);
 
@@ -239,6 +246,17 @@ export function StoryList() {
         </h1>
         <p className="mt-1 text-slate-600">Select a story to begin reading</p>
       </div>
+
+      {showAdminInvite ? (
+        <p className="text-slate-600 mb-4">
+          If you'd like to explore glossias for your own classroom, please reach
+          out to{" "}
+          <a className="underline" href="mailto:tmurphy@sattler.edu">
+            tmurphy@sattler.edu
+          </a>{" "}
+          to be registered as a course admin.
+        </p>
+      ) : null}
 
       {hasLocked ? (
         <p className="text-slate-600 mb-4">

@@ -9,6 +9,7 @@ const api = {
   create: vi.fn(async () => ({ id: 9 })),
   fromTemplate: vi.fn(),
   copySet: vi.fn(),
+  copySheet: vi.fn(async () => ({ id: 12 })),
 };
 
 vi.mock("~/services/worksheetEditorApi", () => ({
@@ -127,5 +128,44 @@ describe("worksheet list", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.getByLabelText("Language")).toHaveValue("");
     expect(screen.queryByText("Review answers")).not.toBeInTheDocument();
+  });
+
+  it("copies an existing worksheet under a new code and title", async () => {
+    api.list.mockResolvedValueOnce({
+      worksheets: [
+        {
+          id: 5,
+          courseId: 2,
+          code: "1.1",
+          title: "Week 1",
+          languageCode: "he",
+        },
+      ],
+    } as never);
+    renderList();
+    await screen.findByRole("option", { name: "1.1 Week 1" });
+    const button = screen.getByRole("button", {
+      name: "New from existing worksheet",
+    });
+    expect(button).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Copy from an existing worksheet"), {
+      target: { value: "5" },
+    });
+    fireEvent.change(screen.getByLabelText("Code"), {
+      target: { value: "2.1" },
+    });
+    fireEvent.change(screen.getByLabelText("Title"), {
+      target: { value: "Week 2" },
+    });
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(api.copySheet).toHaveBeenCalledWith(5, "2.1", 2, "Week 2"),
+    );
+
+    api.copySheet.mockRejectedValueOnce(new Error("code already used"));
+    fireEvent.click(button);
+    expect(await screen.findByText("code already used")).toBeInTheDocument();
   });
 });

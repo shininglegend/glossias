@@ -2,6 +2,7 @@ package worksheets
 
 import (
 	"net/http"
+	"strings"
 
 	"glossias/src/auth"
 	ws "glossias/src/pkg/worksheets"
@@ -129,6 +130,7 @@ func (h *Handler) quickEntry(w http.ResponseWriter, r *http.Request) {
 
 type copySheetBody struct {
 	Code     string `json:"code"`
+	Title    string `json:"title"`
 	CourseID int    `json:"courseId"`
 }
 
@@ -148,7 +150,7 @@ func (h *Handler) copyWorksheet(w http.ResponseWriter, r *http.Request) {
 	if dest != sheet.CourseID && !h.allow(w, r, dest) {
 		return
 	}
-	copied, err := ws.CopyWorksheet(r.Context(), sheet.ID, dest, body.Code)
+	copied, err := ws.CopyWorksheet(r.Context(), sheet.ID, dest, body.Code, strings.TrimSpace(body.Title))
 	if h.writeErr(w, r, err) {
 		return
 	}

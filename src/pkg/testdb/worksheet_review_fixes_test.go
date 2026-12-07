@@ -263,7 +263,7 @@ func TestCopyKeepsGradedMarks(t *testing.T) {
 	if _, err := worksheets.UpdateItem(ctx, item); err != nil {
 		t.Fatal(err)
 	}
-	copied, err := worksheets.CopyWorksheet(ctx, s.ref.ID, 0, "29.1")
+	copied, err := worksheets.CopyWorksheet(ctx, s.ref.ID, 0, "29.1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +282,32 @@ func TestCopyKeepsGradedMarks(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("copied response item not found")
+	}
+}
+
+// A copy keeps the source's title unless the teacher gives a new one, and is
+// always a draft.
+func TestCopyWorksheetTitle(t *testing.T) {
+	f := Fresh(t)
+	ctx := context.Background()
+	s := findStudentSheet(t, f)
+	source, err := worksheets.GetWorksheet(ctx, s.ref.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := worksheets.CopyWorksheet(ctx, s.ref.ID, 0, "28.1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Title != source.Title || kept.Status != worksheets.StatusDraft {
+		t.Fatalf("kept copy = title %q status %q, want %q draft", kept.Title, kept.Status, source.Title)
+	}
+	renamed, err := worksheets.CopyWorksheet(ctx, s.ref.ID, 0, "28.2", "Week 28 part 2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.Title != "Week 28 part 2" {
+		t.Fatalf("renamed copy title = %q", renamed.Title)
 	}
 }
 

@@ -202,9 +202,9 @@ func insertSheetRows(ctx context.Context, rows []insertRow) error {
 }
 
 // CopyWorksheet makes an independent draft. Grades are not copied. courseID 0
-// keeps the worksheet in its own course. Library rows are copied only when
+// keeps the worksheet in its own course. An empty title keeps the source's. Library rows are copied only when
 // the destination course is different, and item references follow them.
-func CopyWorksheet(ctx context.Context, worksheetID, courseID int, code string) (Worksheet, error) {
+func CopyWorksheet(ctx context.Context, worksheetID, courseID int, code, title string) (Worksheet, error) {
 	if err := ready(); err != nil {
 		return Worksheet{}, err
 	}
@@ -240,6 +240,9 @@ func CopyWorksheet(ctx context.Context, worksheetID, courseID int, code string) 
 		sheet.ID = 0
 		sheet.CourseID = courseID
 		sheet.Code = code
+		if title != "" {
+			sheet.Title = title
+		}
 		sheet.Week = week
 		sheet.Part = part
 		sheet.Status = StatusDraft

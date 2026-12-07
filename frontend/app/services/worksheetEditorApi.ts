@@ -300,10 +300,15 @@ export function useWorksheetEditorApi() {
           method: "POST",
           body: JSON.stringify({ text, version, confirm: true }),
         }),
-      copySheet: (worksheetId: number, code: string, courseId: number) =>
+      copySheet: (
+        worksheetId: number,
+        code: string,
+        courseId: number,
+        title = "",
+      ) =>
         send<EditorSheet>(`/worksheets/${worksheetId}/copy`, {
           method: "POST",
-          body: JSON.stringify({ code, courseId }),
+          body: JSON.stringify({ code, courseId, title }),
         }),
       copySet: (courseId: number, destCourseId: number) =>
         send<{ worksheets: EditorSheet[] }>(

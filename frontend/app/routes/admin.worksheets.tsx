@@ -30,6 +30,7 @@ export default function AdminWorksheets() {
   const [chapter, setChapter] = React.useState("");
   const [cards, setCards] = React.useState("");
   const [lecture, setLecture] = React.useState("");
+  const [sourceId, setSourceId] = React.useState("");
   const [destCourse, setDestCourse] = React.useState<number | undefined>();
   const [error, setError] = React.useState<string | null>(null);
 
@@ -61,6 +62,7 @@ export default function AdminWorksheets() {
 
   function pickCourse(id: number | undefined) {
     setCourseId(id);
+    setSourceId("");
     setSheets([]);
     setLoaded(false);
     setLanguage("");
@@ -100,6 +102,23 @@ export default function AdminWorksheets() {
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not apply the template",
+      );
+    }
+  }
+
+  async function copySheet() {
+    if (!courseId || !sourceId || !code.trim()) return;
+    try {
+      const sheet = await api.copySheet(
+        Number(sourceId),
+        code.trim(),
+        courseId,
+        title.trim(),
+      );
+      navigate(`/admin/worksheets/${sheet.id}`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not copy the worksheet",
       );
     }
   }
@@ -243,6 +262,36 @@ export default function AdminWorksheets() {
             disabled={!courseId || !language}
           >
             New from template
+          </Button>
+          <div>
+            <Label htmlFor="copy-source">Copy from an existing worksheet</Label>
+            <select
+              id="copy-source"
+              className="h-9 w-full rounded-md border border-slate-300 px-2 text-sm"
+              value={sourceId}
+              onChange={(event) => setSourceId(event.target.value)}
+            >
+              <option value="" disabled>
+                Choose a worksheet
+              </option>
+              {sheets.map((sheet) => (
+                <option key={sheet.id} value={sheet.id}>
+                  {sheet.code} {sheet.title}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-slate-600">
+              Uses the Code above (and the Title, if filled in). The copy is a
+              draft with the same items and language; answers are not copied.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void copySheet()}
+            disabled={!courseId || !sourceId || !code.trim()}
+          >
+            New from existing worksheet
           </Button>
           <div>
             <Label htmlFor="dest-course">

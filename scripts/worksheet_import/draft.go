@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"glossias/src/pkg/worksheets"
 
@@ -81,7 +83,7 @@ func (l line) plain() string {
 	for _, r := range l.runs {
 		b.WriteString(r.text)
 	}
-	return strings.TrimSpace(norm.NFC.String(b.String()))
+	return strings.TrimSpace(untab(norm.NFC.String(b.String())))
 }
 
 func (l line) black() string {
@@ -91,8 +93,14 @@ func (l line) black() string {
 			b.WriteString(r.text)
 		}
 	}
-	return strings.TrimSpace(norm.NFC.String(b.String()))
+	return strings.TrimSpace(untab(norm.NFC.String(b.String())))
 }
+
+var reTabs = regexp.MustCompile(`[ ]*\t[ \t]*`)
+
+// untab turns each stretch of tabs (a column gap in the source) into one
+// space. Only clozePieces reads the tabs themselves.
+func untab(s string) string { return reTabs.ReplaceAllString(s, " ") }
 
 func (l line) reds() []string {
 	var out []string
@@ -106,6 +114,11 @@ func (l line) reds() []string {
 	}
 	for _, r := range l.runs {
 		if r.red {
+			cur.WriteString(r.text)
+			continue
+		}
+		// A space between two red runs belongs to one answer.
+		if cur.Len() > 0 && strings.Trim(r.text, " ") == "" {
 			cur.WriteString(r.text)
 			continue
 		}
@@ -202,27 +215,127 @@ func overlayByCode(blank, key []line) []line {
 	return out
 }
 
+// overlayLines copies the key's red answers onto the blank workbook's lines.
+// The two documents come from different years and do not have the same
+// lines, so lines are paired by their text (marks, blanks and points
+// ignored) rather than by position; a blank line with no counterpart in the
+// key gets no answer.
 func overlayLines(blank, key []line) []line {
 	out := make([]line, len(blank))
 	copy(out, blank)
-	for i := range out {
-		if i >= len(key) {
-			break
-		}
-		reds := key[i].reds()
+	for _, pair := range alignLines(blank, key) {
+		i, j := pair[0], pair[1]
+		reds := key[j].reds()
 		if len(reds) == 0 {
 			continue
 		}
-		kept := make([]run, 0, len(out[i].runs)+len(reds))
-		for _, r := range out[i].runs {
-			if !r.red {
-				kept = append(kept, r)
+		out[i].runs = insertReds(out[i].runs, reds)
+	}
+	return out
+}
+
+// alignLines pairs blank and key lines whose skeletons match, keeping both
+// orders (a longest common subsequence).
+func alignLines(blank, key []line) [][2]int {
+	a := make([]string, len(blank))
+	for i, ln := range blank {
+		a[i] = skeleton(ln)
+	}
+	b := make([]string, len(key))
+	for j, ln := range key {
+		b[j] = skeleton(ln)
+	}
+	n, m := len(a), len(b)
+	lcs := make([][]int, n+1)
+	for i := range lcs {
+		lcs[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else {
+				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
 			}
 		}
-		for _, red := range reds {
-			kept = append(kept, run{text: red, red: true})
+	}
+	var pairs [][2]int
+	for i, j := 0, 0; i < n && j < m; {
+		switch {
+		case a[i] == b[j]:
+			pairs = append(pairs, [2]int{i, j})
+			i++
+			j++
+		case lcs[i+1][j] >= lcs[i][j+1]:
+			i++
+		default:
+			j++
 		}
-		out[i].runs = kept
+	}
+	return pairs
+}
+
+// skeleton is the line's black text without niqqud, underscores, points,
+// punctuation or spacing, plus a marker when the line has an answer slot
+// (underscores or red text): what stays the same between a blank workbook
+// and its key.
+func skeleton(ln line) string {
+	if ln.table != nil {
+		return "#table"
+	}
+	text := stripMarks(ln.black())
+	text, _, _ = takePoints(text)
+	var b strings.Builder
+	for _, r := range strings.ToLower(text) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	if strings.Contains(ln.black(), "_") || len(ln.reds()) > 0 {
+		b.WriteString("|_")
+	}
+	return b.String()
+}
+
+var reUnderscores = regexp.MustCompile(`_+`)
+
+// insertReds drops the line's own red runs and puts each answer right after
+// the next run of underscores, where the blank is; answers left over go at
+// the end of the line. Underscores are found in the joined text, since Word
+// may split one blank across runs.
+func insertReds(runs []run, reds []string) []run {
+	var black []run
+	var joined strings.Builder
+	for _, r := range runs {
+		if !r.red {
+			black = append(black, r)
+			joined.WriteString(r.text)
+		}
+	}
+	var at []int
+	for _, loc := range reUnderscores.FindAllStringIndex(joined.String(), len(reds)) {
+		at = append(at, loc[1])
+	}
+	out := make([]run, 0, len(black)+len(reds))
+	next, pos := 0, 0
+	for _, r := range black {
+		end := pos + len(r.text)
+		cut := 0
+		for next < len(at) && at[next] <= end {
+			if piece := r.text[cut : at[next]-pos]; piece != "" {
+				out = append(out, run{text: piece, bold: r.bold, italic: r.italic})
+			}
+			out = append(out, run{text: reds[next], red: true})
+			cut = at[next] - pos
+			next++
+		}
+		if rest := r.text[cut:]; rest != "" {
+			out = append(out, run{text: rest, bold: r.bold, italic: r.italic})
+		}
+		pos = end
+	}
+	for _, red := range reds[next:] {
+		out = append(out, run{text: red, red: true})
 	}
 	return out
 }
@@ -249,7 +362,7 @@ var (
 	reWorksheet = regexp.MustCompile(`(?i)^worksheet\s+(\d+)\.(\d+)\b(?:\s*[\(\[]\s*(.*?)\s*[\)\]])?\s*$`)
 	reBareCode  = regexp.MustCompile(`^(\d+)\.(\d+)$`)
 	reChart     = regexp.MustCompile(`(?i)^0*(\d+)\s+verb answers\b(.*)$`)
-	rePoints    = regexp.MustCompile(`(?i)\s*\((\d+(?:\.\d+)?)\s*pts?\)`)
+	rePoints    = regexp.MustCompile(`(?i)\s*\((\d*\.?\d+)\s*pts?\)`)
 	rePassage   = regexp.MustCompile(`(?i)^passage:?\s*(.*)$`)
 	rePair      = regexp.MustCompile(`^(.+?)\s+[-–—=]\s+(.+)$`)
 	reQuoted    = regexp.MustCompile(`"([^"]+)"|“([^”]+)”`)
@@ -868,14 +981,23 @@ func clozeItem(text string, points float64, flags []string, ln line) worksheets.
 	}
 	paras := clozeParas(pieces)
 	blanks := map[string]any{}
+	complete := true
 	for i, ans := range answers {
+		if ans == "" {
+			complete = false
+		}
 		blanks[fmt.Sprintf("b%d", i+1)] = map[string]any{"accepted": []string{ans}}
 	}
 	it := worksheets.ImportItem{
 		Type: worksheets.TypeCloze, Points: points, Grading: worksheets.GradingAuto,
 		ReviewFlags: flags,
 		Config:      mustRaw(map[string]any{"prompt": map[string]any{"type": "doc", "content": paras}}),
-		AnswerKey:   mustRaw(map[string]any{"credit": "all_or_nothing", "blanks": blanks}),
+	}
+	if complete {
+		it.AnswerKey = mustRaw(map[string]any{"credit": "all_or_nothing", "blanks": blanks})
+	} else {
+		// Every blank needs an answer; a partial key would grade wrong.
+		it.ReviewFlags = addFlag(it.ReviewFlags, "needs_key")
 	}
 	if cue := personCue(text); cue != "" {
 		var cfg map[string]any
@@ -1262,17 +1384,75 @@ type piece struct {
 	answer  string
 }
 
+var (
+	reSpeaker    = regexp.MustCompile(`^\(([^)]+)\)\s*(.*)$`)
+	reColumnGap  = regexp.MustCompile(`\t+|\|`)
+	reTrailBlank = regexp.MustCompile(`[_\s]+$`)
+	reLeadBlank  = regexp.MustCompile(`^[_\s]+`)
+)
+
+// clozeSegment is a stretch of the line: black text, or one red answer.
+type clozeSegment struct {
+	text string
+	red  bool
+}
+
+// clozeSegments joins the line's runs into black text and red answers. Word
+// splits text into runs at arbitrary points ("(", "אֵלִיָּה", ")"), so
+// nothing may be read from one run alone. A space between two red runs
+// stays inside the answer, and underscores right next to an answer are its
+// blank ("__answer__"), not a second one.
+func clozeSegments(ln line) []clozeSegment {
+	var segs []clozeSegment
+	for _, r := range ln.runs {
+		text := norm.NFC.String(r.text)
+		if n := len(segs); n > 0 && segs[n-1].red == r.red {
+			segs[n-1].text += text
+			continue
+		}
+		segs = append(segs, clozeSegment{text: text, red: r.red})
+	}
+	var merged []clozeSegment
+	for i := 0; i < len(segs); i++ {
+		seg := segs[i]
+		if n := len(merged); n > 0 && merged[n-1].red && !seg.red &&
+			strings.TrimSpace(seg.text) == "" && i+1 < len(segs) && segs[i+1].red {
+			merged[n-1].text += seg.text + segs[i+1].text
+			i++
+			continue
+		}
+		merged = append(merged, seg)
+	}
+	for i, seg := range merged {
+		if !seg.red {
+			continue
+		}
+		if i > 0 {
+			merged[i-1].text = reTrailBlank.ReplaceAllString(merged[i-1].text, " ")
+		}
+		if i+1 < len(merged) && !merged[i+1].red {
+			merged[i+1].text = reLeadBlank.ReplaceAllString(merged[i+1].text, " ")
+		}
+	}
+	return merged
+}
+
+// clozePieces splits a line into text, speakers and blanks. Columns (a tab
+// gap, or "|") start a new piece, and a column opening with "(name)" is that
+// speaker's line: a dialogue's question and answer, side by side in the
+// source, become two lines with their speakers. The answers are aligned with
+// the blanks; an underscore blank with no red answer has "".
 func clozePieces(ln line) ([]piece, []string) {
 	var pieces []piece
 	var answers []string
-	var speaker string
+	speaker := ""
 	addText := func(s string) {
 		s = strings.TrimSpace(s)
 		if s == "" {
 			return
 		}
-		if m := regexp.MustCompile(`^\(([^)]+)\)\s*(.*)$`).FindStringSubmatch(s); m != nil && (hasHebrew(m[1]) || len(m[1]) < 40) {
-			speaker = m[1]
+		if m := reSpeaker.FindStringSubmatch(s); m != nil && (hasHebrew(m[1]) || len(m[1]) < 40) {
+			speaker = strings.TrimSpace(m[1])
 			s = strings.TrimSpace(m[2])
 		}
 		for {
@@ -1283,22 +1463,20 @@ func clozePieces(ln line) ([]piece, []string) {
 			case i >= 0 && j > i && (u < 0 || i <= u):
 				if pre := strings.TrimSpace(s[:i]); pre != "" {
 					pieces = append(pieces, piece{speaker: speaker, text: pre})
-					speaker = ""
 				}
 				answers = append(answers, strings.TrimSpace(s[i+2:j]))
-				pieces = append(pieces, piece{blank: true, answer: answers[len(answers)-1]})
+				pieces = append(pieces, piece{speaker: speaker, blank: true, answer: answers[len(answers)-1]})
 				s = s[j+2:]
 			case u >= 0:
 				if pre := strings.TrimSpace(s[:u]); pre != "" {
 					pieces = append(pieces, piece{speaker: speaker, text: pre})
-					speaker = ""
 				}
 				k := u
 				for k < len(s) && s[k] == '_' {
 					k++
 				}
-				pieces = append(pieces, piece{blank: true})
 				answers = append(answers, "")
+				pieces = append(pieces, piece{speaker: speaker, blank: true})
 				s = s[k:]
 			default:
 				if strings.TrimSpace(s) != "" {
@@ -1308,51 +1486,29 @@ func clozePieces(ln line) ([]piece, []string) {
 			}
 		}
 	}
-	redI := 0
-	reds := ln.reds()
-	for _, r := range ln.runs {
-		if r.red {
-			ans := ""
-			if redI < len(reds) {
-				ans = reds[redI]
-				redI++
-			}
-			if ans == "" {
-				ans = strings.TrimSpace(r.text)
-			}
+	for _, seg := range clozeSegments(ln) {
+		if seg.red {
+			ans := strings.TrimSpace(seg.text)
 			answers = append(answers, ans)
-			pieces = append(pieces, piece{blank: true, answer: ans})
+			pieces = append(pieces, piece{speaker: speaker, blank: true, answer: ans})
 			continue
 		}
-		parts := strings.Split(r.text, "|")
-		for i, part := range parts {
+		for i, part := range reColumnGap.Split(seg.text, -1) {
 			if i > 0 {
 				speaker = ""
 			}
 			addText(part)
 		}
 	}
-	// Fill underscore blanks from leftover reds, in order.
-	ri := 0
-	filled := make([]string, 0, len(answers))
-	for i := range pieces {
-		if !pieces[i].blank {
-			continue
-		}
-		if pieces[i].answer == "" && ri < len(reds) {
-			pieces[i].answer = reds[ri]
-			ri++
-		}
-		if pieces[i].answer != "" {
-			filled = append(filled, pieces[i].answer)
-		}
-	}
-	if len(filled) == 0 {
+	if !slices.ContainsFunc(answers, func(a string) bool { return a != "" }) {
 		return nil, nil
 	}
-	return pieces, filled
+	return pieces, answers
 }
 
+// clozeParas lays the pieces out as paragraphs: a new speaker starts a new
+// paragraph headed by a speaker node. Neighbouring pieces are separated by a
+// space, carried in the text next to them.
 func clozeParas(pieces []piece) []any {
 	var paras []any
 	var cur []any
@@ -1364,19 +1520,42 @@ func clozeParas(pieces []piece) []any {
 		paras = append(paras, map[string]any{"type": "paragraph", "content": cur})
 		cur = nil
 	}
+	lastText := func() map[string]any {
+		if len(cur) == 0 {
+			return nil
+		}
+		node, _ := cur[len(cur)-1].(map[string]any)
+		if node["type"] != "text" {
+			return nil
+		}
+		return node
+	}
 	blankN := 0
 	for _, p := range pieces {
-		if p.speaker != "" && p.speaker != curSpeaker {
+		if p.speaker != curSpeaker {
 			flush()
 			curSpeaker = p.speaker
-			cur = append(cur, map[string]any{"type": "speaker", "name": p.speaker})
+			if p.speaker != "" {
+				cur = append(cur, map[string]any{"type": "speaker", "name": p.speaker})
+			}
 		}
+		started := len(cur) > 0 && !(len(cur) == 1 && p.speaker != "")
 		if p.blank {
 			blankN++
+			if prev := lastText(); prev != nil {
+				prev["text"] = prev["text"].(string) + " "
+			}
 			cur = append(cur, map[string]any{"type": "blank", "id": fmt.Sprintf("b%d", blankN), "width": "medium"})
 			continue
 		}
-		cur = append(cur, textNodes(p.text)...)
+		nodes := textNodes(p.text)
+		if len(nodes) == 0 {
+			continue
+		}
+		if first := nodes[0].(map[string]any); started && !closesPhrase(first["text"].(string)) {
+			first["text"] = " " + first["text"].(string)
+		}
+		cur = append(cur, nodes...)
 	}
 	flush()
 	if len(paras) == 0 {
@@ -1385,6 +1564,13 @@ func clozeParas(pieces []piece) []any {
 		}})
 	}
 	return paras
+}
+
+// closesPhrase is true for text that attaches to what comes before it, such
+// as the comma after a blank.
+func closesPhrase(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return strings.ContainsRune(",.;:!?)]׃", r)
 }
 
 func column(id, label string, entries []any) map[string]any {
@@ -1679,13 +1865,36 @@ func applyTyposToLine(code string, ln line) (line, bool) {
 	return ln, changed
 }
 
+// stripPointRuns removes "(1 pt)" from the line's black text. Word often
+// splits it across runs ("(", "1 pt", ")"), so matches are found in the
+// joined text and cut from every run they touch.
 func stripPointRuns(ln line) line {
+	var joined strings.Builder
+	starts := make([]int, len(ln.runs))
+	for i, r := range ln.runs {
+		starts[i] = joined.Len()
+		joined.WriteString(r.text)
+	}
+	matches := rePoints.FindAllStringIndex(joined.String(), -1)
 	runs := append([]run(nil), ln.runs...)
-	for i, r := range runs {
-		if r.red {
+	for i := range runs {
+		if runs[i].red {
 			continue
 		}
-		runs[i].text = rePoints.ReplaceAllString(r.text, " ")
+		start, end := starts[i], starts[i]+len(runs[i].text)
+		var kept strings.Builder
+		pos := start
+		for _, m := range matches {
+			lo, hi := max(m[0], start), min(m[1], end)
+			if lo >= hi {
+				continue
+			}
+			kept.WriteString(ln.runs[i].text[pos-start : lo-start])
+			kept.WriteByte(' ')
+			pos = hi
+		}
+		kept.WriteString(ln.runs[i].text[pos-start:])
+		runs[i].text = kept.String()
 	}
 	ln.runs = runs
 	return ln

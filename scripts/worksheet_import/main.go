@@ -86,10 +86,17 @@ func runImport(course int, docxPath, keyPath, pagesDir, outDir, endpoint string,
 		}
 		return nil
 	}
+	// One refused sheet (say, one with student answers) does not stop the
+	// others; every refusal is reported at the end.
+	var failed []error
 	for _, draft := range drafts {
 		if err := postDraft(endpoint, course, devAuth, replace, draft); err != nil {
-			return err
+			fmt.Fprintln(os.Stderr, err)
+			failed = append(failed, err)
 		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%d of %d drafts were not imported", len(failed), len(drafts))
 	}
 	return nil
 }

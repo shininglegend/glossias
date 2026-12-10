@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"glossias/src/pkg/worksheets"
 )
@@ -33,17 +34,26 @@ func postDraft(endpoint string, course int, devAuth string, replace bool, draft 
 	if replace {
 		url += "&replace=1"
 	}
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if devAuth != "" {
-		req.Header.Set("dev_auth", devAuth)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
+	// The backend rate-limits per IP; a 429 waits and tries again.
+	var resp *http.Response
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if devAuth != "" {
+			req.Header.Set("dev_auth", devAuth)
+		}
+		resp, err = http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		if resp.StatusCode != http.StatusTooManyRequests || attempt >= 4 {
+			break
+		}
+		resp.Body.Close()
+		time.Sleep(time.Second << attempt)
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

@@ -183,8 +183,10 @@ func (p *docParser) start(t xml.StartElement) {
 	case "t":
 		p.inText = true
 	case "tab":
+		// Kept as a tab: two columns on one line (a dialogue's question and
+		// answer) are separated by tabs.
 		if p.run != nil {
-			p.run.text += " "
+			p.run.text += "\t"
 		}
 	case "br":
 		if p.run != nil {
@@ -227,7 +229,9 @@ func (p *docParser) end(t xml.EndElement) {
 	case "rPr":
 		p.inRPr = false
 	case "r":
-		if p.run != nil && strings.TrimSpace(p.run.text) != "" {
+		// Whitespace-only runs are kept: Word often puts the space between
+		// two words in a run of its own.
+		if p.run != nil && p.run.text != "" {
 			if p.inCell {
 				p.cellRuns = append(p.cellRuns, *p.run)
 			} else if p.para != nil {
@@ -298,7 +302,8 @@ func cellFromRuns(runs []run) cell {
 		}
 		black.WriteString(r.text)
 	}
-	return cell{text: strings.TrimSpace(black.String()), red: strings.TrimSpace(red.String())}
+	text := strings.ReplaceAll(black.String(), "\t", " ")
+	return cell{text: strings.TrimSpace(text), red: strings.TrimSpace(red.String())}
 }
 
 func isRed(val string) bool {

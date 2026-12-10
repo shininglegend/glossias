@@ -193,24 +193,65 @@ func splitSections(lines []line, fallback string) ([]section, []worksheets.Impor
 	return sheets, charts
 }
 
+// keyWindow is how many neighbouring key sheets, on each side, are searched
+// for a line the same-numbered key sheet lacks: the key is from another
+// year, and an exercise can sit one sheet earlier or later there (2025's
+// 10.2 line is in 2022's 10.3).
+const keyWindow = 1
+
 func overlayByCode(blank, key []line) []line {
 	bSheets, _ := splitSections(blank, "")
 	kSheets, _ := splitSections(key, "")
-	by := map[string]section{}
-	for _, s := range kSheets {
-		by[s.code] = s
+	at := map[string]int{}
+	for i, s := range kSheets {
+		at[s.code] = i
 	}
-	if len(by) == 0 {
+	if len(at) == 0 {
 		return overlayLines(blank, key)
 	}
 	var out []line
 	for _, s := range bSheets {
 		out = append(out, line{runs: []run{{text: "Worksheet " + s.code + " (" + s.title + ")"}}})
 		lines := s.lines
-		if k, ok := by[s.code]; ok {
-			lines = overlayLines(lines, k.lines)
+		if i, ok := at[s.code]; ok {
+			lines = overlayLines(lines, kSheets[i].lines)
+			var near []line
+			for k := max(0, i-keyWindow); k <= min(len(kSheets)-1, i+keyWindow); k++ {
+				if k != i {
+					near = append(near, kSheets[k].lines...)
+				}
+			}
+			lines = overlayUnique(lines, near)
 		}
 		out = append(out, lines...)
+	}
+	return out
+}
+
+// overlayUnique gives a line that has a blank but no answer yet the answers
+// of the one key line with the same text. Text that occurs more than once
+// ("(Hebrew) ____") is left alone: which occurrence is meant is unknowable.
+func overlayUnique(lines, key []line) []line {
+	count := map[string]int{}
+	byText := map[string]line{}
+	for _, k := range key {
+		sk := skeleton(k)
+		count[sk]++
+		byText[sk] = k
+	}
+	out := make([]line, len(lines))
+	copy(out, lines)
+	for i, ln := range out {
+		if len(ln.reds()) > 0 || !strings.Contains(ln.black(), "_") {
+			continue
+		}
+		sk := skeleton(ln)
+		if count[sk] != 1 {
+			continue
+		}
+		if reds := byText[sk].reds(); len(reds) > 0 {
+			out[i].runs = insertReds(ln.runs, reds)
+		}
 	}
 	return out
 }
@@ -242,9 +283,17 @@ func alignLines(blank, key []line) [][2]int {
 		a[i] = skeleton(ln)
 	}
 	b := make([]string, len(key))
+	// alt is the key line read with its red text, for answers that are
+	// words the blank workbook prints, such as the marked option of
+	// "{אֱמֶת\שֶׁקֶר}".
+	alt := make([]string, len(key))
 	for j, ln := range key {
 		b[j] = skeleton(ln)
+		if len(ln.reds()) > 0 {
+			alt[j] = skeletonText(ln.plain())
+		}
 	}
+	same := func(i, j int) bool { return a[i] == b[j] || (alt[j] != "" && a[i] == alt[j]) }
 	n, m := len(a), len(b)
 	lcs := make([][]int, n+1)
 	for i := range lcs {
@@ -252,7 +301,7 @@ func alignLines(blank, key []line) [][2]int {
 	}
 	for i := n - 1; i >= 0; i-- {
 		for j := m - 1; j >= 0; j-- {
-			if a[i] == b[j] {
+			if same(i, j) {
 				lcs[i][j] = lcs[i+1][j+1] + 1
 			} else {
 				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
@@ -262,7 +311,7 @@ func alignLines(blank, key []line) [][2]int {
 	var pairs [][2]int
 	for i, j := 0, 0; i < n && j < m; {
 		switch {
-		case a[i] == b[j]:
+		case same(i, j):
 			pairs = append(pairs, [2]int{i, j})
 			i++
 			j++
@@ -283,16 +332,22 @@ func skeleton(ln line) string {
 	if ln.table != nil {
 		return "#table"
 	}
-	text := stripMarks(ln.black())
-	text, _, _ = takePoints(text)
+	sk := skeletonText(ln.black())
+	if strings.Contains(ln.black(), "_") || len(ln.reds()) > 0 {
+		sk += "|_"
+	}
+	return sk
+}
+
+// skeletonText keeps only the letters and digits of text, without niqqud
+// or points.
+func skeletonText(text string) string {
+	text, _, _ = takePoints(stripMarks(text))
 	var b strings.Builder
 	for _, r := range strings.ToLower(text) {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 		}
-	}
-	if strings.Contains(ln.black(), "_") || len(ln.reds()) > 0 {
-		b.WriteString("|_")
 	}
 	return b.String()
 }
@@ -425,7 +480,8 @@ func shapeOf(text string) string {
 }
 
 func binyanOf(text string) string {
-	low := strings.ToLower(text)
+	// "Pi’el", "Hif'il": the apostrophe is the transliterated aleph/ayin.
+	low := strings.NewReplacer("’", "", "'", "", "ʼ", "", "‘", "").Replace(strings.ToLower(text))
 	for _, name := range []string{"hitpael", "hifil", "nifal", "piel", "pual", "hofal", "paal"} {
 		if strings.Contains(low, name) {
 			return name
@@ -570,6 +626,9 @@ type sheetBuilder struct {
 	matchFlags    []string
 	matchPts      float64
 	matchPairs    [][2]string
+	words         []string
+	wordPts       float64
+	opened        string // client id of the response openAnswer last opened
 }
 
 func (b *sheetBuilder) nextID() string {
@@ -580,6 +639,14 @@ func (b *sheetBuilder) nextID() string {
 func (b *sheetBuilder) consume(lines []line) {
 	for i := 0; i < len(lines); i++ {
 		ln := lines[i]
+		if word, pts, ok := wordCheck(ln); ok {
+			b.words = append(b.words, word)
+			b.wordPts += pts
+			continue
+		}
+		if ln.table != nil || ln.plain() != "" {
+			b.flushWords()
+		}
 		if ln.table != nil {
 			b.closeGroup()
 			b.add(fallbackItem(tableText(ln.table)))
@@ -622,6 +689,12 @@ func (b *sheetBuilder) consume(lines []line) {
 			continue
 		}
 		b.flushMatch()
+		if bare, pts, _ := takePoints(ln.black()); len(ln.reds()) == 0 && reWritingSpace.MatchString(bare) {
+			// Lines to write on, under the prompt they belong to; the last
+			// may carry that prompt's points ("_____ (3 pts)").
+			b.openAnswer(pts)
+			continue
+		}
 		if strings.Contains(strings.ToLower(ln.black()), "draw a line") && len(ln.images) == 0 {
 			_, pts, _ := takePoints(ln.black())
 			fixed, flagged := applyTyposToLine(b.code, ln)
@@ -653,6 +726,105 @@ func (b *sheetBuilder) consume(lines []line) {
 		b.add(item)
 	}
 	b.flushMatch()
+	b.flushWords()
+}
+
+var (
+	reWritingSpace = regexp.MustCompile(`^[_\s.]+$`)
+	reWordCheck    = regexp.MustCompile(`^([^\s:]+)\s*:\s*□[\s_]*$`)
+)
+
+// openAnswer is called for lines to write on under the last item. An
+// auto-graded response with no key there is an open question ("In what other
+// contexts are they paired?"): it is answered in a paragraph and read by the
+// AI, or by the professor when it carries no points.
+func (b *sheetBuilder) openAnswer(points float64) {
+	if len(b.items) == 0 {
+		return
+	}
+	it := &b.items[len(b.items)-1]
+	if it.Type != worksheets.TypeResponse || keyText(*it) != "" {
+		return
+	}
+	it.Points += points
+	auto := it.Grading == worksheets.GradingAuto || it.Grading == worksheets.GradingAutoThenAI
+	if !auto && b.opened != it.ClientID {
+		// Already read by the AI or the professor: only the points move.
+		return
+	}
+	b.opened = it.ClientID
+	var cfg map[string]any
+	if json.Unmarshal(it.Config, &cfg) != nil {
+		return
+	}
+	cfg["size"] = "paragraph"
+	if lang, _ := cfg["language"].(string); lang == "target" && !promptHasHebrew(cfg["prompt"]) {
+		cfg["language"] = "en"
+	}
+	it.Config = mustRaw(cfg)
+	it.Grading = worksheets.GradingAI
+	if it.Points == 0 {
+		it.Grading = worksheets.GradingTeacher
+	}
+	it.ReviewFlags = slices.DeleteFunc(it.ReviewFlags, func(f string) bool { return f == "needs_key" })
+}
+
+// promptHasHebrew is true when the prompt is mostly Hebrew text.
+func promptHasHebrew(prompt any) bool {
+	raw, _ := json.Marshal(prompt)
+	var he, en int
+	for _, r := range string(raw) {
+		switch {
+		case isHebrew(r):
+			he++
+		case r < 128 && unicode.IsLetter(r):
+			en++
+		}
+	}
+	return he > en
+}
+
+func keyText(it worksheets.ImportItem) string {
+	if len(it.AnswerKey) == 0 || string(it.AnswerKey) == "null" {
+		return ""
+	}
+	return string(it.AnswerKey)
+}
+
+// wordCheck reads "בִּקֵּשׁ: □ (.5 pt)": one of the words a story retelling
+// must use, ticked off by the student.
+func wordCheck(ln line) (string, float64, bool) {
+	if ln.table != nil || len(ln.reds()) > 0 {
+		return "", 0, false
+	}
+	text, pts, _ := takePoints(ln.black())
+	m := reWordCheck.FindStringSubmatch(text)
+	if m == nil || !hasHebrew(m[1]) {
+		return "", 0, false
+	}
+	return m[1], pts, true
+}
+
+// flushWords turns the run of word checkboxes just read into one task.
+func (b *sheetBuilder) flushWords() {
+	if len(b.words) == 0 {
+		return
+	}
+	checks := make([]any, 0, len(b.words))
+	for i, word := range b.words {
+		checks = append(checks, map[string]any{
+			"id": fmt.Sprintf("box%d", i+1),
+			"label": map[string]any{"type": "doc", "content": []any{map[string]any{
+				"type": "paragraph", "content": []any{map[string]any{"type": "text", "text": word, "lang": "target"}},
+			}}},
+		})
+	}
+	b.closeGroup()
+	b.add(worksheets.ImportItem{
+		Type: worksheets.TypeTask, Points: b.wordPts, Grading: worksheets.GradingCompletion,
+		Config: mustRaw(map[string]any{"boxes": len(checks), "checks": checks}),
+	})
+	b.words, b.wordPts = nil, 0
 }
 
 func (b *sheetBuilder) add(it worksheets.ImportItem) {
@@ -683,7 +855,12 @@ func (b *sheetBuilder) itemFrom(ln line) worksheets.ImportItem {
 }
 
 func classify(b *sheetBuilder, text string, points float64, flags []string, ln line) worksheets.ImportItem {
+	box := strings.Contains(text, "□")
+	if box {
+		text = strings.Join(strings.Fields(strings.ReplaceAll(text, "□", " ")), " ")
+	}
 	low := strings.ToLower(text)
+	slot := strings.Contains(text, "__") || strings.Contains(text, "[[") || len(ln.reds()) > 0
 	switch {
 	case strings.HasPrefix(text, "=") || headingStyle(ln.style):
 		return instructionItem(strings.TrimSpace(strings.TrimPrefix(text, "=")), flags)
@@ -701,8 +878,17 @@ func classify(b *sheetBuilder, text string, points float64, flags []string, ln l
 		return gridItem(text, points, flags)
 	case strings.Contains(low, "find the") || strings.Contains(low, "find a "):
 		return findItem(b, text, points, flags, ln.reds())
-	case isTask(low):
+	case isTask(low), box && !slot:
 		return taskItem(b, text, points, flags)
+	case points == 0 && !slot && strings.Contains(low, "from memory") && strings.Contains(low, "write"):
+		// A retelling the professor reads; its points are on the word boxes.
+		return worksheets.ImportItem{
+			Type: worksheets.TypeResponse, Grading: worksheets.GradingTeacher, ReviewFlags: flags,
+			Config: mustRaw(map[string]any{"prompt": richText(text), "language": "target", "size": "paragraph"}),
+		}
+	case points == 0 && !slot && !strings.Contains(text, "?"):
+		// Worth nothing and nothing to fill in: notes and directions.
+		return instructionItem(text, flags)
 	case strings.Contains(text, "[[") || strings.Contains(text, "____") || strings.Contains(text, "__") || (strings.Contains(text, "|") && strings.Contains(text, "(")):
 		return clozeItem(text, points, flags, ln)
 	default:
@@ -843,7 +1029,8 @@ func taskItem(b *sheetBuilder, text string, points float64, flags []string) work
 
 func choiceBrace(text string, points float64, flags []string, reds []string) worksheets.ImportItem {
 	brace := braceOf(text)
-	statement := strings.TrimSpace(strings.Replace(text, "{"+brace+"}", "", 1))
+	start, end, _ := braceSpan(text)
+	statement := strings.TrimSpace(text[:start] + " " + text[end+1:])
 	if statement == "" {
 		statement = "True or false."
 	}
@@ -929,7 +1116,7 @@ func gridItem(text string, points float64, flags []string) worksheets.ImportItem
 		Config: mustRaw(map[string]any{
 			"prompt": richText(text),
 			"chart_ref": map[string]any{
-				"chart_key": fmt.Sprintf("%02d-%s-%s", num, "paal", shape),
+				"chart_key": fmt.Sprintf("%02d-%s-%s", num, firstNonEmpty(binyanOf(text), "paal"), shape),
 				"rows":      verbs,
 			},
 		}),
@@ -1242,10 +1429,16 @@ func takePoints(s string) (string, float64, bool) {
 func answerLanguage(text string) (string, string, string) {
 	low := strings.ToLower(text)
 	switch {
+	// "(Hebrew) ____" / "(English) ____": a sentence of the student's own.
+	case strings.HasPrefix(low, "(english)"):
+		return "en", "sentence", worksheets.GradingTeacher
+	case strings.HasPrefix(low, "(hebrew)"):
+		return "target", "sentence", worksheets.GradingTeacher
 	case strings.Contains(low, "in english"), strings.Contains(low, "interpretation"),
 		strings.Contains(low, "essay"), strings.Contains(low, "logos"):
 		return "en", "paragraph", worksheets.GradingAI
-	case strings.Contains(low, "retell"), strings.Contains(low, "composition"):
+	case strings.Contains(low, "retell"), strings.Contains(low, "composition"),
+		strings.Contains(low, "write") && strings.Contains(low, "sentences"):
 		return "target", "paragraph", worksheets.GradingAI
 	case strings.Contains(low, "sound"), strings.Contains(low, "transliterat"):
 		return "translit", "word", worksheets.GradingAuto
@@ -1279,10 +1472,19 @@ func personCue(text string) string {
 	return m[1]
 }
 
+// braceSpan finds "{…}", or "}…{" as right-to-left text stores it, and
+// returns the byte offsets of the opening and closing brace.
+func braceSpan(text string) (int, int, bool) {
+	open, close := strings.IndexByte(text, '{'), strings.IndexByte(text, '}')
+	if open < 0 || close < 0 {
+		return 0, 0, false
+	}
+	return min(open, close), max(open, close), true
+}
+
 func braceOf(text string) string {
-	start := strings.IndexByte(text, '{')
-	end := strings.IndexByte(text, '}')
-	if start < 0 || end <= start {
+	start, end, ok := braceSpan(text)
+	if !ok {
 		return ""
 	}
 	inner := text[start+1 : end]
@@ -1655,14 +1857,12 @@ func shortLabel(text string) string {
 	return text
 }
 
+var reHebrewWord = regexp.MustCompile(`[\x{0590}-\x{05FF}\x{FB1D}-\x{FB4F}]+`)
+
+// hebrewTokens is every Hebrew word in text. A word glued to punctuation or
+// English ("Answers”:נִשְׁבַּע") keeps only its Hebrew.
 func hebrewTokens(text string) []string {
-	var out []string
-	for _, field := range strings.Fields(text) {
-		if hasHebrew(field) {
-			out = append(out, strings.Trim(field, ":,.;"))
-		}
-	}
-	return out
+	return reHebrewWord.FindAllString(text, -1)
 }
 
 // tokenIndex is the passage unit (whitespace token, counted across lines)

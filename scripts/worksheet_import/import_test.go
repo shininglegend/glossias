@@ -192,13 +192,6 @@ func itemByTypeNth(draft worksheets.ImportRequest, typ string, n int) worksheets
 	return worksheets.ImportItem{}
 }
 
-func keyText(it worksheets.ImportItem) string {
-	if len(it.AnswerKey) == 0 || string(it.AnswerKey) == "null" {
-		return ""
-	}
-	return string(it.AnswerKey)
-}
-
 func hasFlag(it worksheets.ImportItem, flag string) bool {
 	for _, f := range it.ReviewFlags {
 		if f == flag {

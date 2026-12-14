@@ -224,8 +224,10 @@ describe("item inspector answer keys", () => {
     const addEntry = screen.getAllByRole("button", { name: "+ entry" });
     fireEvent.click(addEntry[0]);
     fireEvent.click(addEntry[1]);
-    typeInto(screen.getByLabelText("Column 1 entry 2"), ["sun", "sun "]);
-    expect(screen.getByLabelText("Column 1 entry 2")).toHaveValue("sun ");
+    expect(screen.getByLabelText("Column 1 entry 2")).toHaveAttribute(
+      "contenteditable",
+      "true",
+    );
     fireEvent.change(screen.getByLabelText("Match for column 1 entry 1"), {
       target: { value: "right1" },
     });

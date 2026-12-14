@@ -1,4 +1,4 @@
-import { Show } from "@clerk/react-router";
+import { Show } from "~/lib/clerk";
 import { StoryList } from "../components/StoryList";
 import { LandingPage } from "../components/LandingPage";
 import FullBleed from "~/components/ui/FullBleed";

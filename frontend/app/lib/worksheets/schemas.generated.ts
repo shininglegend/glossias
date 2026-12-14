@@ -1088,6 +1088,15 @@ export const worksheetSchemas = {
           italic: {
             type: "boolean",
           },
+          underline: {
+            type: "boolean",
+          },
+          href: {
+            type: "string",
+            maxLength: 2048,
+            pattern: "^(https?://|mailto:)\\S+$",
+            description: "A web or email link on this run of text.",
+          },
         },
       },
       grammarRef: {
@@ -1261,6 +1270,37 @@ export const worksheetSchemas = {
             enum: ["short", "medium", "long"],
           },
         },
+      },
+    },
+  },
+  "https://glossias.local/schemas/worksheets/section.answer_key.schema.json": {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "https://glossias.local/schemas/worksheets/section.answer_key.schema.json",
+    title: "section answer key",
+    type: "null",
+  },
+  "https://glossias.local/schemas/worksheets/section.config.schema.json": {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $id: "https://glossias.local/schemas/worksheets/section.config.schema.json",
+    title: "section config",
+    description:
+      "A heading that starts a part of the lesson. The items after it, up to the next section, belong to it. Sections sit at the top level only.",
+    type: "object",
+    additionalProperties: false,
+    required: ["title"],
+    properties: {
+      title: {
+        type: "string",
+        minLength: 1,
+        maxLength: 120,
+      },
+      kind: {
+        description:
+          "What the part is for; picks the section's icon and wording.",
+        enum: ["learn", "practice", "charts", "review", "other"],
+      },
+      intro: {
+        $ref: "richtext.schema.json",
       },
     },
   },

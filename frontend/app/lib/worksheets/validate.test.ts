@@ -39,6 +39,7 @@ describe("worksheet item schemas", () => {
         "match",
         "print",
         "response",
+        "section",
         "select",
         "task",
       ].sort(),

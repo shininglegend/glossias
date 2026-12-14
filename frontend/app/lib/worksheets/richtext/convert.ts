@@ -3,7 +3,12 @@
 // functions are the only place that shape is translated.
 
 import type { JSONContent } from "@tiptap/core";
-import type { RichDoc, RichInline, RichLang } from "../student/richText";
+import {
+  safeHref,
+  type RichDoc,
+  type RichInline,
+  type RichLang,
+} from "../student/richText";
 
 type MediaNode = Extract<RichInline, { type: "media" }>;
 
@@ -41,6 +46,9 @@ function inlineToEditor(node: RichInline): JSONContent {
     const marks: JSONContent["marks"] = [];
     if (node.bold) marks.push({ type: "bold" });
     if (node.italic) marks.push({ type: "italic" });
+    if (node.underline) marks.push({ type: "underline" });
+    if (node.href)
+      marks.push({ type: "hyperlink", attrs: { href: node.href } });
     if (node.lang) marks.push({ type: "lang", attrs: { lang: node.lang } });
     return marks.length > 0
       ? { type: "text", text: node.text, marks }
@@ -59,6 +67,11 @@ function editorToInline(node: JSONContent): RichInline | null {
     if (lang === "en" || lang === "target") text.lang = lang as RichLang;
     if (marks.some((mark) => mark.type === "bold")) text.bold = true;
     if (marks.some((mark) => mark.type === "italic")) text.italic = true;
+    if (marks.some((mark) => mark.type === "underline")) text.underline = true;
+    const href = safeHref(
+      marks.find((mark) => mark.type === "hyperlink")?.attrs?.href,
+    );
+    if (href) text.href = href;
     return text;
   }
   const attrs = node.attrs ?? {};

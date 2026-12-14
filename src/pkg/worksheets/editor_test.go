@@ -19,10 +19,15 @@ func TestChecklistBlocksMissingKeyAndEmptyGroup(t *testing.T) {
 	for _, issue := range list.Errors {
 		codes[issue.Code]++
 	}
-	if codes[IssueMissingKey] != 1 || codes[IssueEmptyGroup] != 1 {
+	if len(list.Errors) != 2 || codes[IssueMissingKey] != 1 || codes[IssueEmptyGroup] != 1 {
 		t.Fatalf("errors = %+v", list.Errors)
 	}
-	if len(list.Warnings) != 1 || list.Warnings[0].Code != IssuePoints {
+	// A chart not built yet is a reminder, not a blocker.
+	warned := map[string]int{}
+	for _, issue := range list.Warnings {
+		warned[issue.Code]++
+	}
+	if len(list.Warnings) != 2 || warned[IssueMissingChart] != 1 || warned[IssuePoints] != 1 {
 		t.Fatalf("warnings = %+v", list.Warnings)
 	}
 }
@@ -67,7 +72,7 @@ func TestRevisionDueEveryFiveMinutes(t *testing.T) {
 func TestDefaultItemsValidate(t *testing.T) {
 	for _, itemType := range []string{
 		TypeInstruction, TypeTask, TypeDuration, TypeResponse, TypeCloze,
-		TypeChoice, TypeMatch, TypeGrid, TypeSelect, TypePrint, TypeGroup,
+		TypeChoice, TypeMatch, TypeGrid, TypeSelect, TypePrint, TypeGroup, TypeSection,
 	} {
 		item, err := DefaultItem(itemType)
 		if err != nil {

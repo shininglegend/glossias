@@ -1,0 +1,22 @@
+{
+  "source": "The heading a lesson part starts with: \"1. Learn & Watch\" before the teaching videos and readings.",
+  "type": "section",
+  "grading": "none",
+  "points": 0,
+  "config": {
+    "title": "Learn & Watch",
+    "kind": "learn",
+    "intro": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "paragraph",
+          "content": [
+            { "type": "text", "text": "Watch the teaching video, then read the story.", "lang": "en" }
+          ]
+        }
+      ]
+    }
+  },
+  "answer_key": null
+}

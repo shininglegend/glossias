@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { useAuth } from "@clerk/react-router";
+import { useAuth } from "~/lib/clerk";
 import Button from "~/components/ui/Button";
 import { Card, CardContent } from "~/components/ui/Card";
 import { LEGAL_CONTACT_EMAIL } from "~/components/LegalPage";

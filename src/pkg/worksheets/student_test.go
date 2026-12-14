@@ -153,6 +153,7 @@ func TestCheckableAndGradable(t *testing.T) {
 		{Item{Type: TypeTask, Grading: grading.ModeCompletion}, false, true},
 		{Item{Type: TypeInstruction, Grading: grading.ModeNone}, false, false},
 		{Item{Type: TypeGroup, Grading: grading.ModeNone}, false, false},
+		{Item{Type: TypeSection, Grading: grading.ModeNone}, false, false},
 		{Item{Type: TypeChoice, Grading: grading.ModeNone}, false, false},
 	} {
 		if checkable(tc.item) != tc.checkable || gradable(tc.item) != tc.gradable {

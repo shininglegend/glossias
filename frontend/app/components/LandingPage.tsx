@@ -1,4 +1,4 @@
-import { SignUpButton, SignInButton } from "@clerk/react-router";
+import { SignUpButton, SignInButton } from "~/lib/clerk";
 import Button from "./ui/Button";
 import { Card, CardContent } from "./ui/Card";
 import { STORY_PHASES } from "~/lib/storyPhases";

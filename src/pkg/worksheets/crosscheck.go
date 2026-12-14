@@ -28,6 +28,11 @@ func crossCheck(in Item) error {
 		return crossTask(in)
 	case TypeGroup:
 		return crossGroup(in)
+	case TypeSection:
+		if in.ParentID != nil {
+			return fmt.Errorf("%w: a section cannot be nested", ErrInvalid)
+		}
+		return nil
 	default:
 		return nil
 	}

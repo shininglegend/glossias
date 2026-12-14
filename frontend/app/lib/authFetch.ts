@@ -1,4 +1,4 @@
-import { useAuth } from "@clerk/react-router";
+import { useAuth } from "~/lib/clerk";
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
 

@@ -85,6 +85,7 @@ export function grade(item: GradableItem, response: unknown): GradeResult {
   };
   switch (item.type) {
     case "instruction":
+    case "section":
       return res;
     case "task":
       return gradeTask(item, response, res);

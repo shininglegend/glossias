@@ -36,15 +36,20 @@ export function ItemFeedback({
   const comment = response?.feedback?.trim();
   const tone =
     state === "correct"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+      ? "bg-emerald-100/50 text-emerald-950"
       : state === "partial"
-        ? "border-amber-200 bg-amber-50 text-amber-950"
+        ? "bg-amber-100/50 text-amber-950"
         : state === "incorrect"
-          ? "border-rose-200 bg-rose-50 text-rose-950"
-          : "border-slate-200 bg-slate-50 text-slate-700";
+          ? "bg-rose-50/80 text-slate-800"
+          : "bg-slate-100/70 text-slate-700";
 
   return (
-    <div className={cn("mt-3 rounded-md border px-3 py-2 text-sm", tone)}>
+    <div
+      className={cn(
+        "mt-4 rounded-lg px-3.5 py-2.5 text-sm motion-safe:animate-rise-in",
+        tone,
+      )}
+    >
       <p className="font-medium">
         {label}
         {!pending && typeof points === "number" && (
@@ -60,8 +65,13 @@ export function ItemFeedback({
           ))}
         </ul>
       )}
+      {answers.length > 0 && state !== "correct" && (
+        <p className="mt-2 text-xs font-medium uppercase tracking-wide opacity-70">
+          {answers.length === 1 ? "Answer" : "Answers"}
+        </p>
+      )}
       {answers.length > 0 && (
-        <ul className="mt-2 space-y-1">
+        <ul className={cn("space-y-1", state === "correct" && "mt-2")}>
           {answers.map((answer) => (
             <li key={answer}>
               <bdi
@@ -70,6 +80,7 @@ export function ItemFeedback({
                   languageCode === "he" ? "rtl" : "ltr",
                 )}
                 lang={languageCode}
+                className={languageCode === "he" ? "text-[1.2em]" : undefined}
               >
                 {answer}
               </bdi>

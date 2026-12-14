@@ -33,6 +33,13 @@ const fixture: RichDoc = {
         { type: "placeholder" },
         { type: "blank", id: "verb", width: "short" },
         { type: "text", text: "מָצָא", lang: "target", bold: true },
+        { type: "text", text: " see ", lang: "en", underline: true },
+        {
+          type: "text",
+          text: "notes",
+          lang: "en",
+          href: "https://example.com/notes",
+        },
       ],
     },
   ],

@@ -42,6 +42,13 @@ export default function CourseSelector({
         const response = await coursesApi.getCourses();
         if (!cancelled) {
           setCourses(response.courses);
+          // A remembered course that no longer exists must not stay selected.
+          if (
+            value != null &&
+            !response.courses.some((course) => course.course_id === value)
+          ) {
+            onChange(undefined);
+          }
         }
       } catch (err) {
         if (!cancelled) {

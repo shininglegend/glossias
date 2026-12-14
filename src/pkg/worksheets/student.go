@@ -506,7 +506,7 @@ type GradeOutcome struct {
 // so ticking a box never locks it.
 func checkable(item Item) bool {
 	switch item.Type {
-	case TypeInstruction, TypeGroup, TypeTask, TypeDuration, TypePrint:
+	case TypeInstruction, TypeSection, TypeGroup, TypeTask, TypeDuration, TypePrint:
 		return false
 	}
 	return item.Grading != grading.ModeNone
@@ -515,7 +515,7 @@ func checkable(item Item) bool {
 // gradable reports items submit grades: everything with a grade.
 func gradable(item Item) bool {
 	switch item.Type {
-	case TypeInstruction, TypeGroup:
+	case TypeInstruction, TypeSection, TypeGroup:
 		return false
 	}
 	return item.Grading != grading.ModeNone

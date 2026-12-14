@@ -4,10 +4,12 @@ import Document from "@tiptap/extension-document";
 import Italic from "@tiptap/extension-italic";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
+import { history, redo, undo } from "@tiptap/pm/history";
 import { Fragment, type Node as ProseNode } from "@tiptap/pm/model";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { worksheetDirection } from "~/lib/worksheets/student/direction";
+import { safeHref } from "~/lib/worksheets/student/richText";
 import {
   mixedScriptRanges,
   segmentByLang,
@@ -21,6 +23,9 @@ export function buildExtensions(languageCode: string) {
     Text,
     Bold,
     Italic,
+    Underline,
+    Hyperlink,
+    History,
     Lang.configure({ languageCode, rightToLeft }),
     atom("grammar_ref", { section: "" }, (attrs) => `§${text(attrs.section)}`),
     atom("verse_ref", { ref: "" }, (attrs) => `[${text(attrs.ref)}]`),
@@ -67,6 +72,139 @@ export function buildExtensions(languageCode: string) {
     MixedScript,
   ];
 }
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    history: {
+      undo: () => ReturnType;
+      redo: () => ReturnType;
+    };
+    underline: {
+      toggleUnderline: () => ReturnType;
+    };
+    hyperlink: {
+      /** Link the selection, or the whole link the cursor is in. */
+      setHyperlink: (href: string) => ReturnType;
+      unsetHyperlink: () => ReturnType;
+    };
+  }
+}
+
+const Underline = Mark.create({
+  name: "underline",
+  parseHTML() {
+    return [
+      { tag: "u" },
+      {
+        style: "text-decoration",
+        consuming: false,
+        getAttrs: (value) =>
+          String(value).includes("underline") ? null : false,
+      },
+    ];
+  },
+  renderHTML() {
+    return ["u", 0];
+  },
+  addCommands() {
+    return {
+      toggleUnderline:
+        () =>
+        ({ commands }) =>
+          commands.toggleMark(this.name),
+    };
+  },
+  addKeyboardShortcuts() {
+    return { "Mod-u": () => this.editor.commands.toggleUnderline() };
+  },
+});
+
+/**
+ * A web or email link on a run of text. Named "hyperlink" because "link" is
+ * the worksheet's media/passage/chart reference atom.
+ */
+const Hyperlink = Mark.create({
+  name: "hyperlink",
+  inclusive: false,
+  addAttributes() {
+    return { href: { default: null } };
+  },
+  parseHTML() {
+    return [
+      {
+        tag: "a[href]",
+        getAttrs: (element) => {
+          const href = safeHref(element.getAttribute("href"));
+          return href ? { href } : false;
+        },
+      },
+    ];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return [
+      "a",
+      {
+        href: HTMLAttributes.href,
+        title: HTMLAttributes.href,
+        rel: "noopener noreferrer",
+        class: "text-primary-700 underline",
+      },
+      0,
+    ];
+  },
+  addCommands() {
+    return {
+      setHyperlink:
+        (href) =>
+        ({ chain, editor }) => {
+          const safe = safeHref(href);
+          if (!safe) return false;
+          // With nothing selected there is no text to link.
+          if (editor.state.selection.empty && !editor.isActive(this.name)) {
+            return false;
+          }
+          return chain()
+            .extendMarkRange(this.name)
+            .setMark(this.name, { href: safe })
+            .run();
+        },
+      unsetHyperlink:
+        () =>
+        ({ chain }) =>
+          chain().extendMarkRange(this.name).unsetMark(this.name).run(),
+    };
+  },
+});
+
+/**
+ * Undo and redo inside one field. The worksheet's own Cmd+Z skips focused
+ * text, so without this the browser's native undo fights ProseMirror.
+ */
+const History = Extension.create({
+  name: "history",
+  addCommands() {
+    return {
+      undo:
+        () =>
+        ({ state, dispatch }) =>
+          undo(state, dispatch),
+      redo:
+        () =>
+        ({ state, dispatch }) =>
+          redo(state, dispatch),
+    };
+  },
+  addProseMirrorPlugins() {
+    return [history()];
+  },
+  addKeyboardShortcuts() {
+    return {
+      "Mod-z": () => this.editor.commands.undo(),
+      "Shift-Mod-z": () => this.editor.commands.redo(),
+      "Mod-y": () => this.editor.commands.redo(),
+    };
+  },
+});
 
 const Lang = Mark.create({
   name: "lang",
@@ -129,7 +267,7 @@ function atom(
           "data-rich": name,
           contenteditable: "false",
           class: [
-            "mx-0.5 inline-flex rounded bg-slate-100 px-1 align-middle text-sm",
+            "mx-0.5 inline-flex cursor-pointer rounded bg-slate-100 px-1 align-middle text-sm [&.ProseMirror-selectednode]:ring-2 [&.ProseMirror-selectednode]:ring-primary-500",
             className,
           ]
             .filter(Boolean)

@@ -8,6 +8,8 @@ import Input, { type InputProps } from "~/components/ui/Input";
 import Label from "~/components/ui/Label";
 import { docText, textDoc } from "~/lib/worksheets/itemForms";
 import { passageLines, unitsFor } from "~/lib/worksheets/student/passage";
+import { asDoc, type RichDoc } from "~/lib/worksheets/student/richText";
+import { RichTextEditor } from "./RichTextEditor";
 import type { LibraryPassage } from "~/services/worksheetLibraryApi";
 
 type Patch = (patch: Record<string, unknown>) => void;
@@ -77,21 +79,32 @@ export function DraftInput({
   );
 }
 
-/** Rich-text content edited as plain text in a one-line input. */
+/** A one-line rich-text editor for short content such as an option or a heading. */
 function DocInput({
   doc,
   onDoc,
-  ...props
-}: Omit<InputProps, "value" | "onChange"> & {
+  languageCode,
+  "aria-label": label,
+  className,
+}: {
   doc: unknown;
-  onDoc: (doc: ReturnType<typeof textDoc>) => void;
+  onDoc: (doc: RichDoc) => void;
+  languageCode: string;
+  "aria-label": string;
+  className?: string;
+  placeholder?: string;
+  fullWidth?: boolean;
 }) {
   return (
-    <DraftInput
-      {...props}
-      value={docText(doc)}
-      onValue={(text) => onDoc(textDoc(text))}
-    />
+    <div className={className ?? "min-w-0 flex-1"}>
+      <RichTextEditor
+        compact
+        label={label}
+        value={asDoc(doc)}
+        languageCode={languageCode}
+        onChange={onDoc}
+      />
+    </div>
   );
 }
 
@@ -209,9 +222,11 @@ function RemoveButton({
 
 export function TaskFields({
   config,
+  languageCode,
   onConfig,
 }: {
   config: Row;
+  languageCode: string;
   onConfig: Patch;
 }) {
   const checks = rows(config.checks);
@@ -221,15 +236,20 @@ export function TaskFields({
       <legend className="font-medium">Checkboxes</legend>
       {checks.map((check, index) => (
         <div key={String(check.id ?? index)} className="flex gap-2">
-          <DocInput
-            aria-label={`Checkbox ${index + 1}`}
-            doc={check.label}
-            onDoc={(label) =>
-              save(
-                checks.map((row, i) => (i === index ? { ...row, label } : row)),
-              )
-            }
-          />
+          <div className="min-w-0 flex-1">
+            <RichTextEditor
+              compact
+              value={asDoc(check.label)}
+              languageCode={languageCode}
+              onChange={(label) =>
+                save(
+                  checks.map((row, i) =>
+                    i === index ? { ...row, label } : row,
+                  ),
+                )
+              }
+            />
+          </div>
           <RemoveButton
             label={`Remove checkbox ${index + 1}`}
             disabled={checks.length <= 1}
@@ -262,11 +282,13 @@ export function TaskFields({
 
 export function ChoiceFields({
   config,
+  languageCode,
   correct,
   onConfig,
   onKey,
 }: {
   config: Row;
+  languageCode: string;
   correct: string[];
   onConfig: Patch;
   onKey: Patch;
@@ -299,6 +321,7 @@ export function ChoiceFields({
               }}
             />
             <DocInput
+              languageCode={languageCode}
               aria-label={`Option ${id}`}
               doc={option.content}
               onDoc={(content) =>
@@ -394,11 +417,13 @@ function matchColumns(value: unknown): MatchColumn[] {
  */
 export function MatchFields({
   config,
+  languageCode,
   pairs,
   onConfig,
   onKey,
 }: {
   config: Row;
+  languageCode: string;
   pairs: unknown;
   onConfig: Patch;
   onKey: Patch;
@@ -435,6 +460,7 @@ export function MatchFields({
           >
             <div className="flex gap-2">
               <DocInput
+                languageCode={languageCode}
                 aria-label={`Column ${index + 1} heading`}
                 placeholder="Heading"
                 doc={column.label}
@@ -453,6 +479,7 @@ export function MatchFields({
               return (
                 <div key={id} className="flex flex-wrap items-center gap-2">
                   <DocInput
+                    languageCode={languageCode}
                     className="min-w-0 flex-1"
                     fullWidth={false}
                     aria-label={`Column ${index + 1} entry ${entryIndex + 1}`}
@@ -569,11 +596,13 @@ function headers(value: unknown): GridHeader[] {
 /** Rows, columns, and each cell's state, given text or accepted answers. */
 export function GridFields({
   config,
+  languageCode,
   cells,
   onConfig,
   onKey,
 }: {
   config: Row;
+  languageCode: string;
   cells: unknown;
   onConfig: Patch;
   onKey: Patch;
@@ -621,6 +650,7 @@ export function GridFields({
       {list.map((header, index) => (
         <div key={header.id} className="flex gap-2">
           <DocInput
+            languageCode={languageCode}
             aria-label={`${kind} ${index + 1} heading`}
             doc={header.label}
             onDoc={(label) =>
@@ -704,6 +734,7 @@ export function GridFields({
                 </div>
                 {state === "given" && (
                   <DocInput
+                    languageCode={languageCode}
                     aria-label={`${name} text`}
                     doc={cell.text}
                     onDoc={(text) => setCell(id, { ...cell, text })}

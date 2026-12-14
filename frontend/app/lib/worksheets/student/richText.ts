@@ -10,6 +10,9 @@ export type RichInline =
       lang?: RichLang;
       bold?: boolean;
       italic?: boolean;
+      underline?: boolean;
+      /** http(s) or mailto only; see safeHref. */
+      href?: string;
     }
   | { type: "grammar_ref"; section: string }
   | { type: "verse_ref"; ref: string }
@@ -53,6 +56,15 @@ export interface RichBlock {
 export interface RichDoc {
   type: "doc";
   content: RichBlock[];
+}
+
+/** A link the page may open: web and email addresses only. */
+export function safeHref(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const href = value.trim();
+  return /^(https?:\/\/|mailto:)\S+$/i.test(href) && href.length <= 2048
+    ? href
+    : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -125,4 +137,27 @@ export function blankIds(value: unknown): string[] {
     }
   }
   return ids;
+}
+
+/**
+ * The prompt without the line of underscores it ends on ("Find the smikhut:
+ * ______"). Items with their own answer box drop it: the box is the line.
+ */
+export function withoutWritingLine(value: unknown): RichDoc | null {
+  const doc = asDoc(value);
+  if (!doc) return null;
+  const content = doc.content.map((block) => ({
+    ...block,
+    content: [...block.content],
+  }));
+  const last = content.at(-1);
+  const node = last?.content.at(-1);
+  if (!last || node?.type !== "text") return doc;
+  const text = node.text.replace(/[\s:]*_{3,}[\s_.]*$/, (cut) =>
+    cut.trimStart().startsWith(":") ? ":" : "",
+  );
+  if (text === node.text) return doc;
+  if (text.trim() === "") last.content.pop();
+  else last.content[last.content.length - 1] = { ...node, text };
+  return { ...doc, content };
 }

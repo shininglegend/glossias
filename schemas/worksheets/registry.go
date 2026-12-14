@@ -1,5 +1,5 @@
 // Package registry is the worksheet item-type registry: JSON Schemas for the
-// eleven item types and for rich text, shared by the backend and the frontend.
+// twelve item types and for rich text, shared by the backend and the frontend.
 package registry
 
 import (
@@ -113,7 +113,7 @@ func compile(c *jsonschema.Compiler, name string) error {
 	return nil
 }
 
-// Types returns the eleven item types in registry order.
+// Types returns the twelve item types in registry order.
 func Types() []Type {
 	load()
 	return slices.Clone(types)

@@ -9,12 +9,21 @@ import {
 } from "./items/PromptItems";
 import { renderStructured } from "./items/StructuredItems";
 import { RichText } from "./RichText";
+import { SectionHeading } from "./Sections";
+import { sectionInfo } from "~/lib/worksheets/student/sections";
 import type { ItemBodyProps } from "./itemProps";
 
 export function ItemBody(props: ItemBodyProps) {
   switch (props.item.type) {
     case "instruction":
       return <InstructionItem {...props} />;
+    case "section":
+      return (
+        <SectionHeading
+          info={sectionInfo(props.item.config)}
+          languageCode={props.languageCode}
+        />
+      );
     case "task":
       return <TaskItem {...props} />;
     case "duration":

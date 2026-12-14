@@ -7,6 +7,7 @@ import {
 } from "~/services/worksheetRequest";
 import { useCoursesApi, type CourseSection } from "~/services/coursesApi";
 import CourseSelector from "~/components/ui/CourseSelector";
+import { useSelectedCourse } from "~/lib/selectedCourse";
 import Button from "~/components/ui/Button";
 import { Card } from "~/components/ui/Card";
 import Label from "~/components/ui/Label";
@@ -104,7 +105,7 @@ export default function Gradebook() {
   const authenticatedFetch = useAuthenticatedFetch();
   const request = useWorksheetRequest();
   const coursesApi = useCoursesApi();
-  const [courseId, setCourseId] = useState<number | undefined>();
+  const [courseId, setCourseId] = useSelectedCourse();
   const [sections, setSections] = useState<CourseSection[]>([]);
   const [section, setSection] = useState("all");
   const [matrix, setMatrix] = useState<Matrix | null>(null);

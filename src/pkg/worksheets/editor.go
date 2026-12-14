@@ -89,7 +89,7 @@ func ChecklistFor(sheet Worksheet, items []Item, media []Media, passages []Passa
 			out.Errors = append(out.Errors, CheckIssue{Code: IssueMissingKey, ItemID: item.ID, Message: "auto-graded item has no answer key"})
 		}
 		if ref, ok, err := parseChartRef(item.Config); err == nil && ok && !chartResolves(ref, charts) {
-			out.Errors = append(out.Errors, CheckIssue{Code: IssueMissingChart, ItemID: item.ID, Message: "chart reference does not match a chart in this course"})
+			out.Warnings = append(out.Warnings, CheckIssue{Code: IssueMissingChart, ItemID: item.ID, Message: "chart reference does not match a chart in this course"})
 		}
 		for _, id := range mediaIDs(item.Config) {
 			row, ok := mediaByID[id]
@@ -464,7 +464,7 @@ func restoreItems(ctx context.Context, sheet Worksheet, existing map[int]Item, s
 		}
 		if item.ParentID != nil {
 			parent, ok := byID[*item.ParentID]
-			if item.Type == TypeGroup || children[item.ID] > 0 || !ok || parent.Type != TypeGroup || parent.ParentID != nil {
+			if item.Type == TypeGroup || item.Type == TypeSection || children[item.ID] > 0 || !ok || parent.Type != TypeGroup || parent.ParentID != nil {
 				return nil, fmt.Errorf("%w: revision item %d is nested wrongly", ErrInvalid, item.ID)
 			}
 		}
@@ -824,6 +824,8 @@ func defaultItem(itemType string) (config, grading string, points float64, ok bo
 		return `{` + prompt + `,"pages":[{"url":"https://example.invalid/print"}]}`, GradingCompletion, 1, true
 	case TypeGroup:
 		return `{"scoring":"sum","stimulus":` + editorDocText + `}`, GradingNone, 0, true
+	case TypeSection:
+		return `{"title":"New section","kind":"practice"}`, GradingNone, 0, true
 	default:
 		return "", "", 0, false
 	}

@@ -24,6 +24,9 @@ export const CONFLICT_MESSAGE =
 export const LANGUAGE_LOCKED_MESSAGE =
   "Students have answered this worksheet, so its language can't change: their marks and answer checks depend on it.";
 
+export const DUPLICATE_CODE_MESSAGE =
+  "Another worksheet in this course already has that code. Rename it to a free code to keep saving.";
+
 const SAVE_DEBOUNCE_MS = 700;
 const RETRY_MS = 5000;
 const UNDO_DEPTH = 30;
@@ -69,6 +72,8 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
   const dirtyItems = React.useRef(new Set<number>());
   const edits = React.useRef(new Map<string, number>());
   const undoStack = React.useRef<EditorDoc[]>([]);
+  const redoStack = React.useRef<EditorDoc[]>([]);
+  const [depths, setDepths] = React.useState({ undo: 0, redo: 0 });
   const timer = React.useRef<number | null>(null);
   const retryTimer = React.useRef<number | null>(null);
   const chain = React.useRef<Promise<unknown>>(Promise.resolve());
@@ -201,6 +206,13 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
           setError(LANGUAGE_LOCKED_MESSAGE);
           return false;
         }
+        if (err instanceof EditorRequestError && err.duplicateCode) {
+          // Not an edit conflict: the sheet stays dirty and goes with the
+          // next edit, once the code is changed.
+          setStatus("error");
+          setError(DUPLICATE_CODE_MESSAGE);
+          return false;
+        }
         if (err instanceof EditorRequestError && err.status === 409) {
           blocked.current = true;
           setConflict(CONFLICT_MESSAGE);
@@ -256,6 +268,8 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     clearDirty();
     blocked.current = false;
     undoStack.current = [];
+    redoStack.current = [];
+    setDepths({ undo: 0, redo: 0 });
     replace(next);
     setConflict(null);
     setPointLoss(null);
@@ -283,14 +297,30 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     };
   }, []);
 
-  const remember = () => {
-    const current = docRef.current;
-    if (!current) return;
+  const syncDepths = React.useCallback(
+    () =>
+      setDepths({
+        undo: undoStack.current.length,
+        redo: redoStack.current.length,
+      }),
+    [],
+  );
+
+  const pushUndo = React.useCallback((snapshot: EditorDoc) => {
     undoStack.current = [
       ...undoStack.current.slice(-(UNDO_DEPTH - 1)),
-      structuredClone(current),
+      snapshot,
     ];
-  };
+  }, []);
+
+  /** A new edit: remember where it started, and drop the redo branch. */
+  const remember = React.useCallback(() => {
+    const current = docRef.current;
+    if (!current) return;
+    pushUndo(structuredClone(current));
+    redoStack.current = [];
+    syncDepths();
+  }, [pushUndo, syncDepths]);
 
   const patchSheet = React.useCallback(
     (patch: Partial<EditorSheet>) => {
@@ -303,7 +333,7 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
       bump("sheet");
       schedule();
     },
-    [commit, schedule],
+    [commit, remember, schedule],
   );
 
   const patchItem = React.useCallback(
@@ -319,46 +349,67 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
       bump(`item:${id}`);
       schedule();
     },
-    [commit, schedule],
+    [commit, remember, schedule],
   );
 
   /**
-   * Bring back the content before the last edit. The version stays current
-   * (the undone edit may already be saved), and every entity whose content
-   * changes is saved again. Items inserted or removed since then are left as
-   * they are on the server.
+   * Put a remembered snapshot's content back. The version stays current (the
+   * undone edit may already be saved), and every entity whose content changes
+   * is saved again. Items inserted or removed since then are left as they are
+   * on the server.
    */
+  const restore = React.useCallback(
+    (snapshot: EditorDoc) => {
+      commit((current) => {
+        const before = new Map(snapshot.items.map((row) => [row.id, row]));
+        const items = current.items.map((row) => {
+          const old = before.get(row.id);
+          if (!old || sameJSON(old, row)) return row;
+          dirtyItems.current.add(row.id);
+          bump(`item:${row.id}`);
+          return old;
+        });
+        let worksheet = current.worksheet;
+        if (
+          !sameJSON(
+            sheetContent(snapshot.worksheet),
+            sheetContent(current.worksheet),
+          )
+        ) {
+          worksheet = {
+            ...snapshot.worksheet,
+            version: current.worksheet.version,
+            updatedAt: current.worksheet.updatedAt,
+          };
+          dirtySheet.current = true;
+          bump("sheet");
+        }
+        return { ...current, worksheet, items };
+      });
+      if (hasDirty()) schedule();
+    },
+    [commit, schedule],
+  );
+
+  /** Bring back the content before the last edit. */
   const undo = React.useCallback(() => {
     const previous = undoStack.current.pop();
-    if (!previous) return;
-    commit((current) => {
-      const before = new Map(previous.items.map((row) => [row.id, row]));
-      const items = current.items.map((row) => {
-        const old = before.get(row.id);
-        if (!old || sameJSON(old, row)) return row;
-        dirtyItems.current.add(row.id);
-        bump(`item:${row.id}`);
-        return old;
-      });
-      let worksheet = current.worksheet;
-      if (
-        !sameJSON(
-          sheetContent(previous.worksheet),
-          sheetContent(current.worksheet),
-        )
-      ) {
-        worksheet = {
-          ...previous.worksheet,
-          version: current.worksheet.version,
-          updatedAt: current.worksheet.updatedAt,
-        };
-        dirtySheet.current = true;
-        bump("sheet");
-      }
-      return { ...current, worksheet, items };
-    });
-    if (hasDirty()) schedule();
-  }, [commit, schedule]);
+    const current = docRef.current;
+    if (!previous || !current) return;
+    redoStack.current = [...redoStack.current, structuredClone(current)];
+    restore(previous);
+    syncDepths();
+  }, [restore, syncDepths]);
+
+  /** Re-apply the edit that the last undo took back. */
+  const redo = React.useCallback(() => {
+    const next = redoStack.current.pop();
+    const current = docRef.current;
+    if (!next || !current) return;
+    pushUndo(structuredClone(current));
+    restore(next);
+    syncDepths();
+  }, [pushUndo, restore, syncDepths]);
 
   /**
    * Overlay the entities still waiting to be saved on a document the server
@@ -528,6 +579,9 @@ export function useEditorDoc(api: EditorApi, worksheetId: number) {
     patchItem,
     markItemDirty,
     undo,
+    redo,
+    canUndo: depths.undo > 0,
+    canRedo: depths.redo > 0,
     keepMine,
     flush,
     run,

@@ -12,7 +12,8 @@ export type WorksheetItemType =
   | "grid"
   | "select"
   | "print"
-  | "group";
+  | "group"
+  | "section";
 
 export namespace ChartAnswerKey {
   export interface ParadigmChartAnswerKey {
@@ -95,6 +96,11 @@ export namespace ChartDefinition {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -269,6 +275,11 @@ export namespace ChoiceConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -413,6 +424,11 @@ export namespace ClozeConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -535,6 +551,11 @@ export namespace DurationConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -713,6 +734,11 @@ export namespace GridConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -863,6 +889,11 @@ export namespace GroupConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -983,6 +1014,11 @@ export namespace InstructionConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -1206,6 +1242,11 @@ export namespace MatchConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -1339,6 +1380,11 @@ export namespace PrintConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -1500,6 +1546,11 @@ export namespace ResponseConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -1626,6 +1677,11 @@ export namespace Richtext {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -1666,6 +1722,139 @@ export namespace Richtext {
   export interface PersonCue {
     type: "person_cue";
     cue: Cue;
+  }
+  export interface Legend {
+    type: "legend";
+    name: string;
+  }
+  export interface Speaker {
+    type: "speaker";
+    name: string;
+  }
+  export interface Link {
+    type: "link";
+    target: "media" | "passage" | "chart";
+    name?: string;
+    id?: number;
+  }
+  export interface Placeholder {
+    type: "placeholder";
+  }
+  export interface Blank {
+    type: "blank";
+    id: string;
+    width?: "short" | "medium" | "long";
+  }
+}
+export namespace SectionAnswerKey {
+  export type SectionAnswerKey = null;
+}
+export namespace SectionConfig {
+  /**
+   * A heading that starts a part of the lesson. The items after it, up to the next section, belong to it. Sections sit at the top level only.
+   */
+  export interface SectionConfig {
+    title: string;
+    /**
+     * What the part is for; picks the section's icon and wording.
+     */
+    kind?: "learn" | "practice" | "charts" | "review" | "other";
+    intro?: WorksheetRichText;
+  }
+  export interface WorksheetRichText {
+    type: "doc";
+    /**
+     * @minItems 1
+     */
+    content: [Block, ...Block[]];
+  }
+  export interface Block {
+    type: "paragraph";
+    content: (
+      | Text
+      | GrammarRef
+      | VerseRef
+      | Footnote
+      | Media
+      | PersonCue
+      | Legend
+      | Speaker
+      | Link
+      | Placeholder
+      | Blank
+    )[];
+  }
+  export interface Text {
+    type: "text";
+    text: string;
+    lang?: "en" | "target";
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
+  }
+  export interface GrammarRef {
+    type: "grammar_ref";
+    section: string;
+  }
+  export interface VerseRef {
+    type: "verse_ref";
+    ref: string;
+  }
+  export interface Footnote {
+    type: "footnote";
+    id: string;
+    text: string;
+  }
+  export interface Media {
+    type: "media";
+    kind: "image" | "audio" | "video";
+    media_id?: number;
+    url?: string;
+    alt?: string;
+    start_seconds?: number;
+    end_seconds?: number;
+    overlays?: Overlay[];
+  }
+  /**
+   * A mark drawn on top of an image. Coordinates are fractions of the picture, so the same drawing can take different marks.
+   */
+  export interface Overlay {
+    id: string;
+    kind: "circle" | "arrow" | "negation" | "person_cue";
+    x: number;
+    y: number;
+    x2?: number;
+    y2?: number;
+    r?: number;
+    cue?:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
+  }
+  export interface PersonCue {
+    type: "person_cue";
+    cue:
+      | "1cs"
+      | "1cp"
+      | "2ms"
+      | "2fs"
+      | "2mp"
+      | "2fp"
+      | "3ms"
+      | "3fs"
+      | "3mp"
+      | "3fp";
   }
   export interface Legend {
     type: "legend";
@@ -1762,6 +1951,11 @@ export namespace SelectConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";
@@ -1900,6 +2094,11 @@ export namespace TaskConfig {
     lang?: "en" | "target";
     bold?: boolean;
     italic?: boolean;
+    underline?: boolean;
+    /**
+     * A web or email link on this run of text.
+     */
+    href?: string;
   }
   export interface GrammarRef {
     type: "grammar_ref";

@@ -7,7 +7,7 @@ import {
   ScrollRestoration,
 } from "react-router";
 
-import { ClerkProvider } from "@clerk/react-router";
+import { ClerkProvider } from "~/lib/clerk";
 
 import type { Route } from "./+types/root";
 import stylesheet from "./app.css?url";

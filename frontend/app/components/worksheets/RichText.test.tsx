@@ -1,10 +1,47 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { RichText } from "./RichText";
+import { RichText, blockDirection } from "./RichText";
 import { PassageView } from "./PassageView";
 import { LanguageField } from "./LanguageField";
 
 describe("RichText", () => {
+  it("underlines and opens web links but never script links", () => {
+    render(
+      <RichText
+        languageCode="he"
+        value={{
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Read", lang: "en", underline: true },
+                {
+                  type: "text",
+                  text: "this",
+                  lang: "en",
+                  href: "https://example.com",
+                },
+                {
+                  type: "text",
+                  text: "not this",
+                  lang: "en",
+                  href: "javascript:alert(1)",
+                },
+              ],
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Read")).toHaveClass("underline");
+    const link = screen.getByRole("link", { name: "this" });
+    expect(link).toHaveAttribute("href", "https://example.com");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText("not this").closest("a")).toBeNull();
+  });
+
   it("isolates target and English runs", () => {
     render(
       <RichText
@@ -51,13 +88,15 @@ describe("LanguageField", () => {
         answerLanguage="target"
         value=""
         onChange={() => undefined}
+        hint
       />,
     );
     const field = screen.getByRole("textbox");
     expect(field).toHaveAttribute("dir", "rtl");
     expect(field).toHaveAttribute("lang", "he");
     expect(field).toHaveAttribute("spellcheck", "false");
-    expect(screen.getByText("No vowels needed.")).toBeInTheDocument();
+    expect(field).not.toHaveAttribute("placeholder");
+    expect(field).toHaveAccessibleDescription("Type without vowels");
   });
 });
 
@@ -86,5 +125,26 @@ describe("PassageView", () => {
     expect(
       screen.getByRole("button", { name: "יו\u05E9\u05C1ביה" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("blockDirection", () => {
+  it("follows the line's first run", () => {
+    expect(
+      blockDirection(
+        [
+          { type: "text", text: " ", lang: "en" },
+          { type: "text", text: "הֲמָצָא", lang: "target" },
+          { type: "blank", id: "b1" },
+        ],
+        "rtl",
+      ),
+    ).toBe("rtl");
+    expect(blockDirection([{ type: "speaker", name: "אֵלִיָּה" }], "rtl")).toBe(
+      "rtl",
+    );
+    expect(
+      blockDirection([{ type: "text", text: "Find", lang: "en" }], "rtl"),
+    ).toBe("ltr");
   });
 });

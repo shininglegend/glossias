@@ -70,7 +70,14 @@
         "text": { "type": "string" },
         "lang": { "enum": ["en", "target"] },
         "bold": { "type": "boolean" },
-        "italic": { "type": "boolean" }
+        "italic": { "type": "boolean" },
+        "underline": { "type": "boolean" },
+        "href": {
+          "type": "string",
+          "maxLength": 2048,
+          "pattern": "^(https?://|mailto:)\\S+$",
+          "description": "A web or email link on this run of text."
+        }
       }
     },
     "grammarRef": {

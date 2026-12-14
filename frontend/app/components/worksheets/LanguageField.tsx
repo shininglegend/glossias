@@ -1,4 +1,4 @@
-import type { ChangeEvent } from "react";
+import { useId, type ChangeEvent } from "react";
 import Input from "~/components/ui/Input";
 import Textarea from "~/components/ui/Textarea";
 import { cn } from "~/lib/cn";
@@ -12,7 +12,10 @@ interface LanguageFieldProps {
   locked?: boolean;
   size?: "word" | "phrase" | "sentence" | "paragraph";
   compact?: boolean;
-  /** Set answers share one hint instead of repeating it under every box. */
+  /**
+   * Show the "Type without vowels" tag under a Hebrew box. Set answers show it
+   * once; blanks in a line and chart cells never do (their item shows one).
+   */
   hint?: boolean;
   className?: string;
   id?: string;
@@ -31,7 +34,7 @@ export function LanguageField({
   locked,
   size = "word",
   compact,
-  hint = true,
+  hint = false,
   className,
   id,
   labelledBy,
@@ -39,6 +42,9 @@ export function LanguageField({
 }: LanguageFieldProps) {
   const field = fieldDirection(languageCode, answerLanguage);
   const multiline = !compact && (size === "sentence" || size === "paragraph");
+  const generatedId = useId();
+  const hintId = `${id ?? generatedId}-hint`;
+  const showHint = field.vowelHint && hint && !compact && !locked;
   const shared = {
     id,
     "aria-labelledby": labelledBy,
@@ -52,9 +58,19 @@ export function LanguageField({
     readOnly: locked,
     onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange(event.target.value),
+    title: field.vowelHint ? VOWEL_HINT : undefined,
+    "aria-describedby": showHint ? hintId : undefined,
     className: cn(
+      "transition-colors",
       field.dir === "rtl" && "text-right",
-      locked && "bg-slate-50",
+      // Pointed Hebrew is hard to read at body size (see RichText).
+      field.lang === "he" && "text-lg!",
+      // Boxes grow with what is typed, so an answer never scrolls out of
+      // sight: a blank widens past its starting width, a textarea gets taller.
+      compact && "field-sizing-content max-w-full",
+      multiline && "field-sizing-content",
+      multiline && (size === "paragraph" ? "min-h-36" : "min-h-16"),
+      locked && "bg-slate-50 text-slate-700",
       className,
     ),
     "data-answer-language": answerLanguage,
@@ -68,11 +84,40 @@ export function LanguageField({
       ) : (
         <Input {...shared} fullWidth={!compact} />
       )}
-      {hint && field.vowelHint && !locked && !compact && (
-        <span className="mt-1 block text-xs text-slate-500">
-          No vowels needed.
+      {showHint && <VowelHint id={hintId} className="mt-1.5" />}
+    </span>
+  );
+}
+
+const VOWEL_HINT = "Type without vowels";
+
+/**
+ * A Hebrew answer is graded on its consonants: say so beside the box, on the
+ * side the Hebrew starts from.
+ */
+export function VowelHint({
+  id,
+  className,
+}: {
+  id?: string;
+  className?: string;
+}) {
+  return (
+    <span dir="rtl" className={cn("flex", className)}>
+      <span
+        id={id}
+        dir="ltr"
+        className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600"
+      >
+        <span
+          aria-hidden
+          lang="he"
+          className="text-sm leading-none text-slate-500"
+        >
+          א
         </span>
-      )}
+        {VOWEL_HINT}
+      </span>
     </span>
   );
 }

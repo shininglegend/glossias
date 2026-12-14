@@ -1,4 +1,4 @@
-import { useAuth, useUser } from "@clerk/react-router";
+import { useAuth, useUser } from "~/lib/clerk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthenticatedFetch } from "./authFetch";
 

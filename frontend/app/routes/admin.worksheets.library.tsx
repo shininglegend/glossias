@@ -1,5 +1,6 @@
 import React from "react";
 import CourseSelector from "~/components/ui/CourseSelector";
+import { useSelectedCourse } from "~/lib/selectedCourse";
 import Button from "~/components/ui/Button";
 import Input from "~/components/ui/Input";
 import Textarea from "~/components/ui/Textarea";
@@ -34,7 +35,7 @@ const selectClass =
 
 export default function WorksheetLibraryPage() {
   const api = useWorksheetLibraryApi();
-  const [courseId, setCourseId] = React.useState<number | undefined>();
+  const [courseId, setCourseId] = useSelectedCourse();
   const [tab, setTab] = React.useState<Tab>("Media");
   const [library, setLibrary] = React.useState<CourseLibrary | null>(null);
   const [error, setError] = React.useState<string | null>(null);

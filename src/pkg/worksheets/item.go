@@ -321,8 +321,8 @@ func checkPassage(ctx context.Context, courseID int, passageID *int) error {
 }
 
 func checkNesting(ctx context.Context, worksheetID, itemID int, itemType string, parentID *int) error {
-	if itemType == TypeGroup && parentID != nil {
-		return fmt.Errorf("%w: a group cannot be nested", ErrInvalid)
+	if (itemType == TypeGroup || itemType == TypeSection) && parentID != nil {
+		return fmt.Errorf("%w: a %s cannot be nested", ErrInvalid, itemType)
 	}
 	if itemID != 0 && parentID != nil {
 		n, err := queries.CountLiveChildren(ctx, pgtype.Int4{Int32: int32(itemID), Valid: true})

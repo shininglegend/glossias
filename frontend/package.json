@@ -5,6 +5,7 @@
   "scripts": {
     "build": "react-router build",
     "dev": "react-router dev",
+    "dev:bypass": "VITE_DEV_BYPASS=1 react-router dev",
     "start": "react-router-serve ./build/client/index.html",
     "typecheck": "react-router typegen && tsc",
     "lint": "eslint app/",

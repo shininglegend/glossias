@@ -297,7 +297,7 @@ func enforceImportItem(sheet Worksheet, it *ImportItem) error {
 	if nullKeyType(it.Type) {
 		it.AnswerKey = nil
 	}
-	if it.Type == TypeInstruction {
+	if it.Type == TypeInstruction || it.Type == TypeSection {
 		it.Points = 0
 	}
 	if sheet.Week <= 6 && keyedType(it.Type) {
@@ -311,7 +311,7 @@ func enforceImportItem(sheet Worksheet, it *ImportItem) error {
 
 func nullKeyType(itemType string) bool {
 	switch itemType {
-	case TypeInstruction, TypeTask, TypeDuration, TypePrint, TypeGroup:
+	case TypeInstruction, TypeSection, TypeTask, TypeDuration, TypePrint, TypeGroup:
 		return true
 	default:
 		return false

@@ -25,10 +25,10 @@ func fixtureNames() ([]string, error) {
 	return names, nil
 }
 
-func TestRegistryLoadsElevenTypes(t *testing.T) {
+func TestRegistryLoadsTwelveTypes(t *testing.T) {
 	got := Types()
-	if len(got) != 11 {
-		t.Fatalf("types = %d, want 11", len(got))
+	if len(got) != 12 {
+		t.Fatalf("types = %d, want 12", len(got))
 	}
 	for _, typ := range got {
 		if typ.SchemaVersion != 1 {
@@ -111,5 +111,22 @@ func TestAnswerKeyAbsentIsValid(t *testing.T) {
 	}
 	if err := ValidateAnswerKey("instruction", json.RawMessage(`{"accepted":["x"]}`)); err == nil {
 		t.Fatal("instruction accepted an answer key")
+	}
+}
+
+func TestRichTextLinks(t *testing.T) {
+	doc := func(text string) json.RawMessage {
+		return json.RawMessage(`{"type":"doc","content":[{"type":"paragraph","content":[` + text + `]}]}`)
+	}
+	if err := ValidateRichText(doc(`{"type":"text","text":"Read","underline":true,"href":"https://example.com/a"}`)); err != nil {
+		t.Errorf("web link refused: %v", err)
+	}
+	if err := ValidateRichText(doc(`{"type":"text","text":"Mail","href":"mailto:prof@example.com"}`)); err != nil {
+		t.Errorf("mail link refused: %v", err)
+	}
+	for _, href := range []string{"javascript:alert(1)", "data:text/html,x", "/relative", "https://has space"} {
+		if err := ValidateRichText(doc(`{"type":"text","text":"x","href":"` + href + `"}`)); err == nil {
+			t.Errorf("href %q accepted", href)
+		}
 	}
 }

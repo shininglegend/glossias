@@ -9,9 +9,10 @@ import {
   responseConfig,
   taskConfig,
 } from "~/lib/worksheets/student/config";
-import { fieldDirection } from "~/lib/worksheets/student/direction";
+import { withoutWritingLine } from "~/lib/worksheets/student/richText";
 import type { AnswerValue } from "~/types/worksheetStudent";
-import { LanguageField } from "../LanguageField";
+import { fieldDirection } from "~/lib/worksheets/student/direction";
+import { LanguageField, VowelHint } from "../LanguageField";
 import { PersonCueBadge, RichText } from "../RichText";
 import type { ItemBodyProps } from "../itemProps";
 
@@ -205,7 +206,10 @@ export function ResponseItem({
     <div className="space-y-3">
       {config.personCue && <PersonCueBadge cue={config.personCue} />}
       <div id={`item-${item.id}-prompt`}>
-        <RichText value={config.prompt} languageCode={languageCode} />
+        <RichText
+          value={withoutWritingLine(config.prompt)}
+          languageCode={languageCode}
+        />
       </div>
       {config.requiredWords && (
         <p className="text-sm text-slate-600" dir="auto">
@@ -247,6 +251,7 @@ export function ResponseItem({
           value={typeof value.text === "string" ? value.text : ""}
           labelledBy={`item-${item.id}-prompt`}
           locked={locked}
+          hint
           onChange={(text) => onChange({ text })}
         />
       )}
@@ -295,10 +300,11 @@ export function ClozeItem({
   const blanks = blanksOf(value);
   const cue = personCueOf(item.config);
   const language = clozeLanguage(item.config);
-  const hint = fieldDirection(languageCode, language);
+  const vowelHint = !locked && fieldDirection(languageCode, language).vowelHint;
   return (
     <div className="space-y-2">
       {cue && <PersonCueBadge cue={cue} />}
+      {vowelHint && <VowelHint />}
       <RichText
         value={promptOf(item.config)}
         languageCode={languageCode}
@@ -307,9 +313,6 @@ export function ClozeItem({
         blanksLocked={locked}
         onBlank={(id, text) => onChange({ blanks: { ...blanks, [id]: text } })}
       />
-      {hint.vowelHint && !locked && (
-        <p className="text-xs text-slate-500">No vowels needed.</p>
-      )}
     </div>
   );
 }
@@ -357,12 +360,13 @@ function PrintPage({ url }: { url: string }) {
   }
   return (
     <a
-      className="text-sm underline"
+      className="inline-flex items-center gap-1.5 rounded-full bg-primary-50 px-3 py-1 text-sm font-medium text-primary-700 transition-colors hover:bg-primary-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
       href={url}
       target="_blank"
       rel="noreferrer"
     >
       Open page
+      <span aria-hidden>↗</span>
     </a>
   );
 }

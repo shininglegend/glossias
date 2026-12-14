@@ -73,7 +73,7 @@ type Result struct {
 func Grade(item Item, response json.RawMessage) (Result, error) {
 	res := Result{MaxPoints: item.Points, Parts: []PartResult{}}
 	switch item.Type {
-	case "instruction":
+	case "instruction", "section":
 		res.Verdict = VerdictUngraded
 		return res, nil
 	case "task":

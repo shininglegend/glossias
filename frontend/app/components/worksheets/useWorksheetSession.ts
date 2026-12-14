@@ -38,6 +38,8 @@ export function useWorksheetSession(worksheetId: number) {
   const [outcomes, setOutcomes] = useState<Record<number, ItemOutcome>>({});
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [checkingId, setCheckingId] = useState<number | null>(null);
+  /** Correct checks in a row this session; a wrong or partial one resets it. */
+  const [streak, setStreak] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [passageOpen, setPassageOpen] = useState(false);
   const [activePassageId, setActivePassageId] = useState<number | null>(null);
@@ -346,6 +348,9 @@ export function useWorksheetSession(worksheetId: number) {
           previous ? mergeGrade(previous, outcome) : previous,
         );
         rememberOutcomes(outcome.items);
+        const verdict = outcome.items.find((it) => it.itemId === itemId)?.state;
+        if (verdict === "correct") setStreak((n) => n + 1);
+        else if (verdict === "incorrect" || verdict === "partial") setStreak(0);
         // Keep anything typed while the check was in flight, unless the
         // check locked the item.
         const pending = queue.current.get(itemId);
@@ -411,6 +416,7 @@ export function useWorksheetSession(worksheetId: number) {
     error,
     saveState,
     checkingId,
+    streak,
     submitting,
     passageOpen,
     setPassageOpen,

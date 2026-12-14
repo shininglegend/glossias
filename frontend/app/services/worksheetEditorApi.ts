@@ -85,6 +85,9 @@ export const POINT_LOSS_ERROR = "confirm point loss";
 export const LANGUAGE_LOCKED_ERROR =
   "students have answered this worksheet, so its language cannot change";
 
+/** The 409 error of a code another worksheet in the course already has. */
+export const DUPLICATE_CODE_ERROR = "a worksheet with that code already exists";
+
 /** The stored language and settings a refused language change returns. */
 export interface LanguageLocked {
   languageCode?: string;
@@ -99,6 +102,7 @@ export class EditorRequestError extends WorksheetRequestError {
   conflict?: EditorConflict;
   pointLoss?: PointLoss[];
   languageLocked?: LanguageLocked;
+  duplicateCode?: boolean;
   checklist?: EditorChecklist;
 
   constructor(status: number, error: string, data?: unknown) {
@@ -108,6 +112,8 @@ export class EditorRequestError extends WorksheetRequestError {
       this.pointLoss = Array.isArray(data) ? (data as PointLoss[]) : [];
     } else if (status === 409 && error === LANGUAGE_LOCKED_ERROR) {
       this.languageLocked = (data as LanguageLocked | undefined) ?? {};
+    } else if (status === 409 && error === DUPLICATE_CODE_ERROR) {
+      this.duplicateCode = true;
     } else if (status === 409) {
       this.conflict = data as EditorConflict;
     }

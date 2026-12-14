@@ -1,4 +1,6 @@
+import type { StudentItem } from "~/types/worksheetStudent";
 import { packFor } from "../grading/langpack";
+import { clozeLanguage, gridConfig, responseConfig } from "./config";
 
 export type AnswerLanguage =
   "target" | "en" | "translit" | "notation" | "number" | string;
@@ -46,4 +48,26 @@ export function scriptDirection(
   if (/[\u0590-\u05FF]/.test(text)) return "rtl";
   if (/[\u0370-\u03FF\u1F00-\u1FFF]/.test(text)) return "ltr";
   return fallback;
+}
+
+/**
+ * The direction a student writes an item's answer in: right to left when its
+ * boxes take the worksheet's RTL language. Choices, matching and checklists
+ * keep left to right.
+ */
+export function answerDirection(
+  item: StudentItem,
+  languageCode: string,
+): "rtl" | "ltr" {
+  switch (item.type) {
+    case "response":
+      return fieldDirection(languageCode, responseConfig(item.config).language)
+        .dir;
+    case "cloze":
+      return fieldDirection(languageCode, clozeLanguage(item.config)).dir;
+    case "grid":
+      return fieldDirection(languageCode, gridConfig(item.config).language).dir;
+    default:
+      return "ltr";
+  }
 }

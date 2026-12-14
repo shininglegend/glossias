@@ -26,6 +26,18 @@ describe("cleanPastedHtml", () => {
     expect(cleaned.answers).toEqual([]);
   });
 
+  it("keeps underlines and web links but not script links", () => {
+    const cleaned = cleanPastedHtml(
+      '<p><u>Read</u> <a href="https://example.com/a?b=1&amp;c=2">this</a> <a href="javascript:alert(1)">not this</a></p>',
+    );
+    expect(cleaned.html).toContain("<u>Read</u>");
+    expect(cleaned.html).toContain(
+      '<a href="https://example.com/a?b=1&amp;c=2">this</a>',
+    );
+    expect(cleaned.html).not.toContain("javascript");
+    expect(cleaned.html).toContain("not this");
+  });
+
   it("lifts Word red text out as the answer", () => {
     const cleaned = cleanPastedHtml(
       '<p>Who fled? <span style="color:red">מֹשֶׁה</span></p>',

@@ -33,7 +33,7 @@ export default function AdminPerformance() {
             to="/admin"
             className="text-primary-600 hover:underline mt-4 inline-block"
           >
-            ← Back to Admin Dashboard
+            ← Back to All Stories
           </Link>
         </div>
       </main>

@@ -104,6 +104,25 @@ func TestValidateItemUsesRegistry(t *testing.T) {
 	}
 }
 
+func TestValidateSection(t *testing.T) {
+	section := []byte(`{"title":"Practice","kind":"practice"}`)
+	if err := ValidateItem(Item{Type: TypeSection, Grading: GradingNone, Config: section}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateItem(Item{Type: TypeSection, Grading: GradingNone, Config: section, Points: 1}); err == nil {
+		t.Fatal("section with points was accepted")
+	}
+	parent := 1
+	if err := ValidateItem(Item{Type: TypeSection, Grading: GradingNone, Config: section, ParentID: &parent}); err == nil {
+		t.Fatal("nested section was accepted")
+	}
+	for _, config := range []string{`{}`, `{"title":""}`, `{"title":"X","kind":"lecture"}`} {
+		if err := ValidateItem(Item{Type: TypeSection, Grading: GradingNone, Config: []byte(config)}); err == nil {
+			t.Fatalf("section config %s was accepted", config)
+		}
+	}
+}
+
 func TestCrossChecks(t *testing.T) {
 	parent := 1
 	group := []byte(`{"scoring":"sum"}`)

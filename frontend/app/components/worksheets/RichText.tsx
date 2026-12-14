@@ -3,6 +3,7 @@ import { cn } from "~/lib/cn";
 import { worksheetDirection } from "~/lib/worksheets/student/direction";
 import {
   asDoc,
+  safeHref,
   type RichDoc,
   type RichInline,
 } from "~/lib/worksheets/student/richText";
@@ -42,10 +43,13 @@ export const PassageLinkContext = createContext<PassageLinkContextValue>({
   openPassage: () => undefined,
 });
 
+/** Pointed Hebrew is hard to read at body size, so worksheets draw it larger. */
+const HEBREW_SIZE = "text-[1.2em]";
+
 const BLANK_WIDTH = {
-  short: "w-16",
-  medium: "w-32",
-  long: "w-56",
+  short: "min-w-16",
+  medium: "min-w-32",
+  long: "min-w-56",
 } as const;
 
 interface RichTextProps {
@@ -96,7 +100,11 @@ export function RichText({
   return (
     <div className={cn("space-y-2", className)}>
       {doc.content.map((block, blockIndex) => (
-        <div key={blockIndex} dir="auto" className="leading-8">
+        <div
+          key={blockIndex}
+          dir={blockDirection(block.content, targetDir)}
+          className="leading-8"
+        >
           {block.content.map((node, index) => (
             <Inline
               key={index}
@@ -129,6 +137,25 @@ export function RichText({
   );
 }
 
+/**
+ * A line's direction, from its first run that has one. dir="auto" cannot
+ * work here: it skips the <bdi> each run is drawn in, so every line would
+ * be left to right and a Hebrew sentence with a blank or speaker would be
+ * laid out backwards.
+ */
+export function blockDirection(
+  content: RichInline[],
+  targetDir: "rtl" | "ltr",
+): "rtl" | "ltr" {
+  for (const node of content) {
+    if (node.type === "speaker") return targetDir;
+    if (node.type === "text" && node.text.trim() !== "") {
+      return node.lang === "target" ? targetDir : "ltr";
+    }
+  }
+  return "ltr";
+}
+
 function Inline({
   node,
   languageCode,
@@ -157,14 +184,31 @@ function Inline({
   switch (node.type) {
     case "text": {
       const target = node.lang === "target";
-      return (
+      const href = safeHref(node.href);
+      const run = (
         <bdi
           dir={target ? targetDir : "ltr"}
           lang={target ? languageCode : "en"}
-          className={cn(node.bold && "font-bold", node.italic && "italic")}
+          className={cn(
+            node.bold && "font-bold",
+            node.italic && "italic",
+            (node.underline || href) && "underline",
+            target && languageCode === "he" && HEBREW_SIZE,
+          )}
         >
           {node.text}
         </bdi>
+      );
+      if (!href) return run;
+      return (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary-700 hover:text-primary-800"
+        >
+          {run}
+        </a>
       );
     }
     case "grammar_ref":
@@ -202,7 +246,10 @@ function Inline({
         <bdi
           dir={targetDir}
           lang={languageCode}
-          className="me-2 text-slate-500"
+          className={cn(
+            "me-2 text-slate-500",
+            languageCode === "he" && HEBREW_SIZE,
+          )}
         >
           {node.name}
         </bdi>
@@ -213,7 +260,7 @@ function Inline({
         return (
           <button
             type="button"
-            className="underline"
+            className="mx-0.5 inline-flex items-center gap-1 rounded-full bg-primary-50 px-2.5 py-0.5 align-baseline text-sm font-medium leading-6 text-primary-700 transition-colors hover:bg-primary-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
             onClick={() => openPassage(id)}
           >
             {node.name || "Passage"}
@@ -221,7 +268,7 @@ function Inline({
         );
       }
       return (
-        <span className="underline decoration-slate-300">
+        <span className="mx-0.5 inline-flex items-center rounded-full bg-slate-100 px-2.5 py-0.5 align-baseline text-sm font-medium leading-6 text-slate-700">
           {node.name || node.target}
         </span>
       );

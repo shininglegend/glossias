@@ -5,6 +5,35 @@ export interface EditorIssue {
   code: string;
   itemId?: number;
   message: string;
+  /** For `review_flag`: the flag, such as "needs_key". */
+  flag?: string;
+}
+
+/** Where in the item form an issue is shown, next to the field it affects. */
+export type IssueSlot =
+  "top" | "prompt" | "key" | "picture" | "media" | "points";
+
+export function issueSlot(issue: EditorIssue): IssueSlot {
+  switch (issue.code) {
+    case "missing_key":
+    case "select_anchor":
+    case "missing_chart":
+      return "key";
+    case "picture_facts":
+      return "picture";
+    case "mixed_script":
+      return "prompt";
+    case "missing_media":
+      return "media";
+    case "points_differ":
+      return "points";
+    case "review_flag":
+      if (issue.flag === "needs_key") return "key";
+      if (issue.flag === "media_missing") return "media";
+      return "top";
+    default:
+      return "top";
+  }
 }
 
 export interface EditorChecklist {
@@ -50,6 +79,7 @@ export const worksheetLanguages: { code: string; label: string }[] = [
 ];
 
 export const insertMenu: { type: WorksheetItemType; label: string }[] = [
+  { type: "section", label: "Section heading" },
   { type: "instruction", label: "Instructions" },
   { type: "task", label: "Checkbox task" },
   { type: "duration", label: "Reading time" },
@@ -64,13 +94,14 @@ export const insertMenu: { type: WorksheetItemType; label: string }[] = [
 ];
 
 export type EditorCommand =
-  "insert" | "duplicate" | "up" | "down" | "undo" | "same";
+  "insert" | "duplicate" | "up" | "down" | "undo" | "redo" | "same";
 
 export function editorCommand(event: {
   key: string;
   metaKey: boolean;
   ctrlKey: boolean;
   altKey: boolean;
+  shiftKey?: boolean;
   target: EventTarget | null;
 }): EditorCommand | null {
   const el = event.target as HTMLElement | null;
@@ -82,7 +113,11 @@ export function editorCommand(event: {
     el?.isContentEditable;
   const mod = event.metaKey || event.ctrlKey;
   if (mod && event.key.toLowerCase() === "d" && !typing) return "duplicate";
-  if (mod && event.key.toLowerCase() === "z" && !typing) return "undo";
+  if (mod && !typing) {
+    const key = event.key.toLowerCase();
+    if (key === "z") return event.shiftKey ? "redo" : "undo";
+    if (key === "y") return "redo";
+  }
   if (event.altKey && event.key === "ArrowUp" && !typing) return "up";
   if (event.altKey && event.key === "ArrowDown" && !typing) return "down";
   if (!typing && event.key === "/") return "insert";
@@ -183,7 +218,8 @@ export function checklistFor(
       warnings.push({
         code: "review_flag",
         itemId: item.id,
-        message: `unresolved flag ${flag}`,
+        flag,
+        message: `unresolved flag: ${flagName(flag)}`,
       });
     }
   }
@@ -264,4 +300,51 @@ export function moveItem(
   const [row] = copy.splice(index, 1);
   copy.splice(next, 0, row);
   return copy;
+}
+
+/** "media_missing" as "media missing". */
+export function flagName(flag: string): string {
+  return flag.replaceAll("_", " ");
+}
+
+/** Plain text of a rich-text doc, with the name of each media link included. */
+function titleText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (!value || typeof value !== "object") return "";
+  const node = value as {
+    type?: string;
+    text?: string;
+    name?: string;
+    content?: unknown[];
+  };
+  if (node.type === "link" && node.name) return node.name;
+  const parts: string[] = [];
+  if (node.text) parts.push(node.text);
+  for (const child of node.content ?? []) {
+    const text = titleText(child);
+    if (text) parts.push(text);
+  }
+  return parts.join(" ").trim();
+}
+
+/** The text an author would recognize an item by, cut to `max` characters. */
+export function itemTitle(item: EditorItem, max = 36): string {
+  const config = item.config;
+  const checks = Array.isArray(config.checks)
+    ? (config.checks as { label?: unknown }[])
+    : [];
+  const sources = [
+    config.title,
+    config.prompt,
+    config.text,
+    config.instructions,
+    config.label,
+    config.shared,
+    checks.map((check) => titleText(check.label)).join(" / "),
+  ];
+  for (const source of sources) {
+    const text = titleText(source).trim();
+    if (text) return text.length > max ? `${text.slice(0, max)}…` : text;
+  }
+  return "";
 }

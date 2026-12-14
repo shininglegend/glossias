@@ -124,8 +124,8 @@ func ValidateItem(in Item) error {
 	if in.Points < 0 {
 		return fmt.Errorf("%w: points", ErrInvalid)
 	}
-	if in.Type == TypeInstruction && in.Points != 0 {
-		return fmt.Errorf("%w: instruction points are always zero", ErrInvalid)
+	if (in.Type == TypeInstruction || in.Type == TypeSection) && in.Points != 0 {
+		return fmt.Errorf("%w: %s points are always zero", ErrInvalid, in.Type)
 	}
 	for _, flag := range in.ReviewFlags {
 		if _, ok := reviewFlags[flag]; !ok {

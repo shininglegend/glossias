@@ -23,6 +23,9 @@ const (
 	TypeSelect      = "select"
 	TypePrint       = "print"
 	TypeGroup       = "group"
+	// TypeSection is a heading that starts a part of the lesson; the items
+	// after it, up to the next section, belong to it.
+	TypeSection = "section"
 
 	GradingAuto       = "auto"
 	GradingAutoThenAI = "auto_then_ai"

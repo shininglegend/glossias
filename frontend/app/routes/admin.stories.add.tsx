@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router";
-import { useUser } from "@clerk/react-router";
+import { useUser } from "~/lib/clerk";
 import { useAdminApi } from "../services/adminApi";
 import Input from "~/components/ui/Input";
 import Textarea from "~/components/ui/Textarea";

@@ -76,6 +76,13 @@
       "grading": ["none"],
       "config_schema": "group.config.schema.json",
       "answer_key_schema": "group.answer_key.schema.json"
+    },
+    {
+      "name": "section",
+      "schema_version": 1,
+      "grading": ["none"],
+      "config_schema": "section.config.schema.json",
+      "answer_key_schema": "section.answer_key.schema.json"
     }
   ]
 }

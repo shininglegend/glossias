@@ -25,6 +25,7 @@ import {
   SelectFields,
   TaskFields,
 } from "./inspectorFields";
+import { FieldIssues, type FieldIssueSet } from "./FieldIssues";
 import { MediaTools } from "./MediaTools";
 import { RichTextEditor } from "./RichTextEditor";
 
@@ -40,11 +41,14 @@ const gradingModes = [
 export function ItemInspector({
   item,
   sheet,
+  issues,
   onChange,
   onDelete,
 }: {
   item: EditorItem;
   sheet: EditorSheet;
+  /** This item's open issues, each shown next to the field it affects. */
+  issues?: FieldIssueSet;
   onChange: (patch: Partial<EditorItem>) => void;
   onDelete: () => void;
 }) {
@@ -137,33 +141,38 @@ export function ItemInspector({
 
   return (
     <div className="flex flex-col gap-3 text-sm">
-      <div>
-        <Label htmlFor="item-type">Type</Label>
-        <Input id="item-type" value={item.type} readOnly />
-      </div>
-      <div>
-        <Label htmlFor="item-points">Points</Label>
-        <Input
-          id="item-points"
-          type="number"
-          value={item.points}
-          onChange={(event) => onChange({ points: Number(event.target.value) })}
-        />
-      </div>
-      <div>
-        <Label htmlFor="item-grading">Grading</Label>
-        <select
-          id="item-grading"
-          className="w-full rounded-md border border-slate-300 px-2 py-1"
-          value={item.grading}
-          onChange={(event) => onChange({ grading: event.target.value })}
-        >
-          {gradingModes.map((mode) => (
-            <option key={mode} value={mode}>
-              {mode}
-            </option>
-          ))}
-        </select>
+      <FieldIssues issues={issues} slot="top" />
+      <div className="grid grid-cols-3 gap-3">
+        <div>
+          <Label htmlFor="item-type">Type</Label>
+          <Input id="item-type" value={item.type} readOnly />
+        </div>
+        <div>
+          <Label htmlFor="item-points">Points</Label>
+          <Input
+            id="item-points"
+            type="number"
+            value={item.points}
+            onChange={(event) =>
+              onChange({ points: Number(event.target.value) })
+            }
+          />
+        </div>
+        <div>
+          <Label htmlFor="item-grading">Grading</Label>
+          <select
+            id="item-grading"
+            className="w-full rounded-md border border-slate-300 px-2 py-1"
+            value={item.grading}
+            onChange={(event) => onChange({ grading: event.target.value })}
+          >
+            {gradingModes.map((mode) => (
+              <option key={mode} value={mode}>
+                {mode}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <PromptField
@@ -172,8 +181,10 @@ export function ItemInspector({
         onPrompt={setPrompt}
         onConfig={setConfig}
       />
+      <FieldIssues issues={issues} slot="prompt" />
       <TypeFields
         item={item}
+        languageCode={sheet.languageCode}
         passages={passages}
         onConfig={setConfig}
         onKey={setKey}
@@ -193,6 +204,7 @@ export function ItemInspector({
           onChange={(next) => setKey({ accepted: next })}
         />
       )}
+      <FieldIssues issues={issues} slot="key" />
 
       {(item.type === "response" || item.type === "group") && (
         <div>
@@ -204,6 +216,7 @@ export function ItemInspector({
               setConfig({ picture_facts: event.target.value })
             }
           />
+          <FieldIssues issues={issues} slot="picture" />
         </div>
       )}
 
@@ -322,6 +335,7 @@ export function ItemInspector({
         courseId={sheet.courseId}
         onConfig={(config) => onChange({ config })}
       />
+      <FieldIssues issues={issues} slot="media" />
       <Button type="button" size="sm" variant="danger" onClick={onDelete}>
         Delete
       </Button>
@@ -340,7 +354,7 @@ function PromptField({
   onPrompt: (doc: RichDoc) => void;
   onConfig: (patch: Record<string, unknown>) => void;
 }) {
-  if (item.type === "task") return null;
+  if (item.type === "task" || item.type === "section") return null;
   return (
     <div>
       <Label>Prompt</Label>
@@ -383,12 +397,14 @@ function PromptField({
 
 function TypeFields({
   item,
+  languageCode,
   passages,
   onConfig,
   onKey,
   onPassage,
 }: {
   item: EditorItem;
+  languageCode: string;
   passages: LibraryPassage[];
   onConfig: (patch: Record<string, unknown>) => void;
   onKey: (patch: Record<string, unknown>) => void;
@@ -411,11 +427,18 @@ function TypeFields({
         </div>
       );
     case "task":
-      return <TaskFields config={config} onConfig={onConfig} />;
+      return (
+        <TaskFields
+          config={config}
+          languageCode={languageCode}
+          onConfig={onConfig}
+        />
+      );
     case "choice":
       return (
         <ChoiceFields
           config={config}
+          languageCode={languageCode}
           correct={stringList(key.correct)}
           onConfig={onConfig}
           onKey={onKey}
@@ -433,6 +456,7 @@ function TypeFields({
       return (
         <MatchFields
           config={config}
+          languageCode={languageCode}
           pairs={key.pairs}
           onConfig={onConfig}
           onKey={onKey}
@@ -442,6 +466,7 @@ function TypeFields({
       return (
         <GridFields
           config={config}
+          languageCode={languageCode}
           cells={key.cells}
           onConfig={onConfig}
           onKey={onKey}
@@ -472,6 +497,14 @@ function TypeFields({
           />
         </div>
       );
+    case "section":
+      return (
+        <SectionFields
+          config={config}
+          languageCode={languageCode}
+          onConfig={onConfig}
+        />
+      );
     case "group":
       return (
         <div>
@@ -493,6 +526,65 @@ function TypeFields({
     default:
       return null;
   }
+}
+
+const SECTION_KINDS = [
+  { kind: "learn", label: "Learn & watch" },
+  { kind: "practice", label: "Practice" },
+  { kind: "charts", label: "Charts & audio" },
+  { kind: "review", label: "Review" },
+  { kind: "other", label: "Other" },
+];
+
+/** A section's heading, what it is for, and an optional line under it. */
+function SectionFields({
+  config,
+  languageCode,
+  onConfig,
+}: {
+  config: Record<string, unknown>;
+  languageCode: string;
+  onConfig: (patch: Record<string, unknown>) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <Label htmlFor="section-title">Section title</Label>
+        <Input
+          id="section-title"
+          value={String(config.title ?? "")}
+          maxLength={120}
+          onChange={(event) => onConfig({ title: event.target.value })}
+        />
+      </div>
+      <div>
+        <Label htmlFor="section-kind">Kind</Label>
+        <select
+          id="section-kind"
+          className="w-full rounded-md border border-slate-300 px-2 py-1"
+          value={String(config.kind ?? "")}
+          onChange={(event) =>
+            onConfig({ kind: event.target.value || undefined })
+          }
+        >
+          <option value="">None</option>
+          {SECTION_KINDS.map(({ kind, label }) => (
+            <option key={kind} value={kind}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <Label>Intro (optional)</Label>
+        <RichTextEditor
+          value={asDoc(config.intro)}
+          onChange={(doc) => onConfig({ intro: doc })}
+          languageCode={languageCode}
+        />
+      </div>
+    </div>
+  );
 }
 
 function AcceptedAnswers({
@@ -545,7 +637,13 @@ function TryAnswer({
   onText: (value: string) => void;
   onTry: () => void;
 }) {
-  if (itemType === "instruction" || itemType === "group") return null;
+  if (
+    itemType === "instruction" ||
+    itemType === "group" ||
+    itemType === "section"
+  ) {
+    return null;
+  }
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor="try-answer">Try an answer</Label>

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { useAuth, Show, SignInButton } from "@clerk/react-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAuth, Show, SignInButton } from "~/lib/clerk";
 import { useNavigate, useSearchParams } from "react-router";
 import Button from "~/components/ui/Button";
 import { Card, CardContent } from "~/components/ui/Card";
@@ -92,12 +92,19 @@ function SignedInList() {
   const [sheets, setSheets] = useState<SheetSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Bumped only by the "Try again" button.
+  const [attempt, setAttempt] = useState(0);
+  // The list loads once per course (and per explicit retry), never because
+  // `api` changed identity: a failed or rate-limited request must not be
+  // able to re-trigger itself through a re-render.
+  const apiRef = useRef(api);
+  apiRef.current = api;
 
   useEffect(() => {
     if (!courseId) return;
     let cancelled = false;
     setLoading(true);
-    void api.list(courseId).then((result) => {
+    void apiRef.current.list(courseId).then((result) => {
       if (cancelled) return;
       if (!result.success || !result.data) {
         setError(worksheetError(result.error));
@@ -111,7 +118,7 @@ function SignedInList() {
     return () => {
       cancelled = true;
     };
-  }, [api, courseId]);
+  }, [courseId, attempt]);
 
   const weeks = useMemo(() => {
     const grouped = new Map<number, SheetSummary[]>();
@@ -162,9 +169,16 @@ function SignedInList() {
       ) : loading ? (
         <p className="text-slate-600">Loading worksheets…</p>
       ) : error ? (
-        <p className="text-rose-700" role="alert">
-          {error}
-        </p>
+        <div role="alert" className="flex flex-col items-start gap-3">
+          <p className="text-rose-700">{error}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setAttempt((n) => n + 1)}
+          >
+            Try again
+          </Button>
+        </div>
       ) : sheets.length === 0 ? (
         <p className="text-slate-600">No worksheets yet.</p>
       ) : (

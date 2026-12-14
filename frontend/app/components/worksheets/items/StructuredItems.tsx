@@ -18,7 +18,8 @@ import type {
   StudentItem,
   StudentPassage,
 } from "~/types/worksheetStudent";
-import { LanguageField } from "../LanguageField";
+import { fieldDirection } from "~/lib/worksheets/student/direction";
+import { LanguageField, VowelHint } from "../LanguageField";
 import {
   PassageView,
   labelColorMap,
@@ -323,9 +324,13 @@ export function GridItem({
   const write = (id: string, text: string) =>
     onChange({ cells: { ...cells, [id]: text } });
 
+  // One tag for the chart rather than one under every cell.
+  const vowelHint = !locked && fieldDirection(languageCode, "target").vowelHint;
+
   return (
     <div className="space-y-3">
       <RichText value={config.prompt} languageCode={languageCode} />
+      {vowelHint && <VowelHint />}
       {config.columns.length > 0 && config.rows.length > 0 ? (
         <div className="flex flex-col gap-3 lg:flex-row">
           <div className="max-w-full min-w-0 overflow-x-auto">
@@ -643,7 +648,9 @@ export function GroupItem({
       <div
         className={cn(
           "rounded-lg border border-slate-200 bg-slate-50 p-4",
-          config.layout === "sticky" && "sticky top-16 z-10",
+          // Below the nav and the progress bar.
+          config.layout === "sticky" &&
+            "sticky top-[calc(var(--app-header-height,4rem)+4rem)] z-10",
         )}
         aria-label={config.pictureFacts}
       >

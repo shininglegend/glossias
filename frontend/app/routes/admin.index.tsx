@@ -11,7 +11,7 @@ import { useAuthenticatedFetch } from "../lib/authFetch";
 import { pageMeta } from "~/lib/pageTitle";
 
 export function meta() {
-  return pageMeta("Admin Dashboard");
+  return pageMeta("All Stories");
 }
 
 type StoryListItem = {
@@ -135,7 +135,7 @@ export default function AdminHome() {
         <div className="flex items-end justify-between gap-4">
           <div>
             <h1 className="text-3xl font-semibold tracking-tight">
-              Admin Dashboard
+              All Stories
             </h1>
             <p className="text-sm text-slate-500">
               Manage stories, metadata, and annotations

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EditorItem, EditorSheet } from "~/lib/worksheets/editor";
 import {
+  DUPLICATE_CODE_ERROR,
   EditorRequestError,
   LANGUAGE_LOCKED_ERROR,
   useWorksheetEditorApi,
@@ -10,6 +11,7 @@ import {
 } from "~/services/worksheetEditorApi";
 import {
   CONFLICT_MESSAGE,
+  DUPLICATE_CODE_MESSAGE,
   LANGUAGE_LOCKED_MESSAGE,
   useEditorDoc,
 } from "./useEditorDoc";
@@ -186,6 +188,25 @@ describe("useEditorDoc autosave", () => {
     expect(result.current.status).toBe("saved");
   });
 
+  it("redo re-applies an undone edit and a new edit drops the redo branch", async () => {
+    const { result } = await mount();
+    expect(result.current.canUndo).toBe(false);
+    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.patchItem(10, { points: 2 }));
+    expect(result.current.canUndo).toBe(true);
+    act(() => result.current.undo());
+    expect(result.current.doc?.items[0].points).toBe(1);
+    expect(result.current.canRedo).toBe(true);
+    act(() => result.current.redo());
+    expect(result.current.doc?.items[0].points).toBe(2);
+    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.undo());
+    act(() => result.current.patchItem(10, { points: 5 }));
+    expect(result.current.canRedo).toBe(false);
+    act(() => result.current.redo());
+    expect(result.current.doc?.items[0].points).toBe(5);
+  });
+
   it("keep mine re-sends the conflicting item on the server's version", async () => {
     const api = fakeApi();
     api.saveItem.mockRejectedValueOnce(
@@ -311,6 +332,26 @@ describe("useEditorDoc autosave", () => {
       title: "Week 7b",
       settings: { feedback: "on_submit" },
     });
+    expect(result.current.error).toBeNull();
+  });
+
+  it("reports a taken code without blocking the editor", async () => {
+    const api = fakeApi();
+    api.saveSheet.mockRejectedValueOnce(
+      new EditorRequestError(409, DUPLICATE_CODE_ERROR),
+    );
+    const { result } = await mount(api);
+    act(() => result.current.patchSheet({ code: "8.1", week: 8, part: 1 }));
+    await advance(700);
+    expect(result.current.status).toBe("error");
+    expect(result.current.conflict).toBeNull();
+    expect(result.current.error).toBe(DUPLICATE_CODE_MESSAGE);
+    await advance(5000);
+    expect(api.saveSheet).toHaveBeenCalledTimes(1);
+    act(() => result.current.patchSheet({ code: "8.2", week: 8, part: 2 }));
+    await advance(700);
+    expect(api.saveSheet.mock.calls[1][0]).toMatchObject({ code: "8.2" });
+    expect(result.current.status).toBe("saved");
     expect(result.current.error).toBeNull();
   });
 

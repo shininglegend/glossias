@@ -4,6 +4,8 @@
 // runs are the answer key, not prompt formatting: they are returned separately
 // so the editor can hand them to the answer fields.
 
+import { safeHref } from "../student/richText";
+
 const BIDI = /[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
 export interface CleanedPaste {
@@ -69,6 +71,11 @@ function walk(node: Node, answers: string[], insideRed: boolean): string {
   if (red) return "";
   if (tag === "b" || tag === "strong") return `<strong>${inner}</strong>`;
   if (tag === "i" || tag === "em") return `<em>${inner}</em>`;
+  if (tag === "u") return `<u>${inner}</u>`;
+  if (tag === "a") {
+    const href = safeHref(el.getAttribute("href"));
+    return href ? `<a href="${escapeAttr(href)}">${inner}</a>` : inner;
+  }
   if (tag === "p" || tag === "div" || tag === "li") return `<p>${inner}</p>`;
   return inner;
 }
@@ -109,6 +116,10 @@ export function isRedColor(value: string): boolean {
 
 function isRedRgb(r: number, g: number, b: number): boolean {
   return r >= 180 && g <= 80 && b <= 80;
+}
+
+function escapeAttr(value: string): string {
+  return escapeHtml(value).replaceAll('"', "&quot;");
 }
 
 function escapeHtml(value: string): string {
